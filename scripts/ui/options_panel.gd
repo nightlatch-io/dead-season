@@ -40,6 +40,7 @@ func _ready() -> void:
 	vb.add_child(foot)
 	vb.add_child(UIKit.button("Back", close))
 	UIKit.focus_first(tabs.get_current_tab_control())
+	Settings.changed.connect(_refresh_all, CONNECT_DEFERRED)
 
 
 func close() -> void:
@@ -92,71 +93,79 @@ func _row(box: VBoxContainer, label: String, ctrl: Control, note := "") -> void:
 	box.add_child(hb)
 
 
-func _choice(box: VBoxContainer, label: String, key: String, items: Array, note := "") -> OptionButton:
-	var ob := OptionButton.new()
-	ob.focus_mode = Control.FOCUS_ALL
-	for i in items.size():
-		ob.add_item(str(items[i]), i)
+var _refreshers: Array[Callable] = []
+
+
+func _choice(box: VBoxContainer, label: String, key: String, items: Array, note := "") -> OptSelector:
 	var cur = Settings.get_val(key)
-	if cur is String:
-		ob.select(maxi(0, items.find(cur)))
-	else:
-		ob.select(clampi(int(cur), 0, items.size() - 1))
-	ob.item_selected.connect(func(i):
-		Settings.set_val(key, items[i] if cur is String else i)
-		Settings.data["preset"] = "Custom" if key != "preset" else Settings.data["preset"]
-		Audio.ui("ui_accept"))
-	ob.focus_entered.connect(func(): Audio.ui("ui_move"))
-	_row(box, label, ob, note)
-	return ob
+	var as_string: bool = cur is String
+	var idx_of := func() -> int:
+		var v = Settings.get_val(key)
+		return maxi(0, items.find(v)) if as_string else clampi(int(v), 0, items.size() - 1)
+	var sel := OptSelector.new().setup(items, idx_of.call())
+	sel.value_changed.connect(func(i):
+		Settings.set_val(key, items[i] if as_string else i)
+		if key != "preset":
+			Settings.data["preset"] = "Custom")
+	_refreshers.append(func(): if is_instance_valid(sel): sel.set_index_silent(idx_of.call()))
+	_row(box, label, sel, note)
+	return sel
 
 
 func _toggle(box: VBoxContainer, label: String, key: String, note := "") -> void:
-	var cb := CheckButton.new()
-	cb.button_pressed = bool(Settings.get_val(key))
-	cb.text = "On" if cb.button_pressed else "Off"
-	cb.focus_mode = Control.FOCUS_ALL
-	cb.toggled.connect(func(v):
-		cb.text = "On" if v else "Off"
-		Settings.set_val(key, v)
-		Settings.data["preset"] = "Custom"
-		Audio.ui("ui_accept"))
-	cb.focus_entered.connect(func(): Audio.ui("ui_move"))
-	_row(box, label, cb, note)
+	var sel := OptSelector.new().setup(["Off", "On"], 1 if bool(Settings.get_val(key)) else 0)
+	sel.value_changed.connect(func(i):
+		Settings.set_val(key, i == 1)
+		Settings.data["preset"] = "Custom")
+	_refreshers.append(func(): if is_instance_valid(sel): sel.set_index_silent(1 if bool(Settings.get_val(key)) else 0))
+	_row(box, label, sel, note)
 
 
 func _slider(box: VBoxContainer, label: String, key: String, lo: float, hi: float, step: float, fmt := "%.2f", note := "") -> void:
 	var hb := HBoxContainer.new()
-	var s := HSlider.new()
+	var s := OptSlider.new()
 	s.min_value = lo
 	s.max_value = hi
 	s.step = step
 	s.value = float(Settings.get_val(key))
 	s.custom_minimum_size = Vector2(280, 28)
-	s.focus_mode = Control.FOCUS_ALL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var v := UIKit.label(fmt % s.value, 18, UIKit.GOLD)
 	v.custom_minimum_size.x = 70
+	v.autowrap_mode = TextServer.AUTOWRAP_OFF
+	s.focus_entered.connect(func(): Audio.ui("ui_move"))
 	s.value_changed.connect(func(x):
 		v.text = fmt % x
 		Settings.set_val(key, x)
-		if key.begins_with("vol_"):
-			Audio.ui("ui_move"))
+		Audio.ui("ui_move"))
+	_refreshers.append(func():
+		if is_instance_valid(s):
+			s.set_value_no_signal(float(Settings.get_val(key)))
+			v.text = fmt % s.value)
 	hb.add_child(s)
 	hb.add_child(v)
 	_row(box, label, hb, note)
 
 
+func _refresh_all() -> void:
+	for r in _refreshers:
+		r.call()
+
+
 func _graphics(box: VBoxContainer) -> void:
-	var presets := ["Low", "Medium", "High", "Ultra"]
-	var pb := HBoxContainer.new()
-	for p in presets:
-		var apply := func():
-			Settings.apply_preset(p)
-			_rebuild(0)
-		var b := UIKit.button(p, apply, 150)
-		pb.add_child(b)
-	_row(box, "Quality preset (now: %s)" % Settings.get_val("preset"), pb)
+	var presets := ["Low", "Medium", "High", "Ultra", "Custom"]
+	var cur_p := maxi(0, presets.find(str(Settings.get_val("preset"))))
+	var psel := OptSelector.new().setup(presets, cur_p)
+	psel.value_changed.connect(func(i):
+		if presets[i] == "Custom":
+			Settings.data["preset"] = "Custom"
+			return
+		Settings.apply_preset(presets[i])
+		_refresh_all())
+	_refreshers.append(func():
+		if is_instance_valid(psel):
+			psel.set_index_silent(maxi(0, presets.find(str(Settings.get_val("preset"))))))
+	_row(box, "Quality preset", psel)
 	_slider(box, "Render scale", "render_scale", 0.5, 2.0, 0.05, "%.2fx")
 	_choice(box, "Upscaler", "upscaler", ["Bilinear", "AMD FSR 1.0", "AMD FSR 2.2"], "used when render scale < 1")
 	_choice(box, "MSAA (3D)", "msaa", ["Off", "2x", "4x", "8x"])
@@ -184,20 +193,6 @@ func _graphics(box: VBoxContainer) -> void:
 	_toggle(box, "Camera shake", "camera_shake")
 
 
-func _rebuild(tab: int) -> void:
-	var cur := tabs.current_tab
-	for c in tabs.get_children():
-		c.queue_free()
-	await get_tree().process_frame
-	_graphics(_page("Graphics"))
-	_display(_page("Display"))
-	_audio(_page("Audio"))
-	_controls(_page("Controls"))
-	_gameplay(_page("Gameplay"))
-	tabs.current_tab = cur
-	UIKit.focus_first(tabs.get_current_tab_control())
-
-
 func _display(box: VBoxContainer) -> void:
 	_choice(box, "Window mode", "window_mode", ["Windowed", "Borderless fullscreen", "Exclusive fullscreen"])
 	_choice(box, "Resolution (windowed)", "resolution", Array(Settings.resolutions()))
@@ -219,8 +214,8 @@ func _controls(box: VBoxContainer) -> void:
 	_toggle(box, "Aim assist (controller)", "aim_assist")
 	_slider(box, "Stick dead zone", "stick_deadzone", 0.05, 0.5, 0.05)
 	_toggle(box, "Invert zoom", "invert_zoom")
-	var t := "[b]Xbox controller[/b]\nLeft stick move  ·  Right stick aim  ·  RT attack  ·  LT aim down sights\nA interact  ·  B dodge  ·  X reload  ·  Y backpack\nLB / RB switch weapon  ·  L3 sprint  ·  D-pad up/down zoom  ·  D-pad left quick-use  ·  D-pad right flashlight\nMenu pause  ·  View journal\nIn menus: A select, B back, X / Y extra actions, LB / RB tabs\n\n"
-	t += "[b]Keyboard and mouse[/b]\nWASD move  ·  Mouse aim  ·  LMB attack  ·  RMB aim\nE interact  ·  Space dodge  ·  R reload  ·  Tab backpack  ·  1 / 2 or wheel switch weapon\nShift sprint  ·  +/- zoom  ·  Q quick-use  ·  F flashlight  ·  J journal  ·  Esc pause\nF5 quicksave  ·  F9 quickload  ·  ` or F1 developer console  ·  F2 content browser  ·  F3 area editor"
+	var t := "[b]Xbox controller[/b]\nLeft stick move  ·  Right stick aim  ·  RT attack  ·  LT aim down sights\nA interact  ·  B dodge  ·  X reload  ·  Y backpack\nLB / RB switch weapon  ·  L3 run (toggle)  ·  D-pad up/down zoom  ·  D-pad left quick-use  ·  D-pad right flashlight\nMenu pause  ·  View journal\nIn menus: A select, B back, X / Y extra actions, LB / RB tabs\n\n"
+	t += "[b]Keyboard and mouse[/b]\nWASD move  ·  Mouse aim  ·  LMB attack  ·  RMB aim\nE interact  ·  Space dodge  ·  R reload  ·  Tab backpack  ·  1 / 2 or wheel switch weapon\nShift run (hold) or Caps Lock (toggle)  ·  +/- zoom  ·  Q quick-use  ·  F flashlight  ·  J journal  ·  Esc pause\nF5 quicksave  ·  F9 quickload  ·  ` or F1 developer console  ·  F2 content browser  ·  F3 area editor"
 	box.add_child(UIKit.rich(t))
 
 

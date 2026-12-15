@@ -10,6 +10,8 @@ const BASE_SPEED := 4.3
 const SPRINT_MULT := 1.6
 const PACK_BASE := 22.0
 
+var run_toggled := false
+var _still_t := 0.0
 var peer_id := 1
 var survivor_id := ""
 var is_local := true
@@ -162,7 +164,20 @@ func _physics_process(delta: float) -> void:
 	if hp() < max_hp * 0.25:
 		spd *= 0.85
 	var sprinting := false
-	if not paused_ui and Input.is_action_pressed("sprint") and input.length() > 0.2 and stamina > 5:
+	# Click the left stick to toggle running (couch-friendly); Shift is hold-to-run.
+	if not paused_ui and Input.is_action_just_pressed("sprint"):
+		run_toggled = not run_toggled
+		Settings.rumble(0.15, 0.0, 0.06)
+	if input.length() <= 0.2:
+		_still_t += delta
+		if _still_t > 0.6:
+			run_toggled = false
+	else:
+		_still_t = 0.0
+	if stamina <= 5:
+		run_toggled = false
+	var want_run := run_toggled or Input.is_action_pressed("sprint_hold")
+	if not paused_ui and want_run and input.length() > 0.2 and stamina > 5:
 		sprinting = true
 		spd *= SPRINT_MULT
 		stamina -= delta * 14.0 * float(sdef.get("trait", {}).get("sprint_cost_mult", 1.0))

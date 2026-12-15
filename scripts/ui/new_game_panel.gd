@@ -47,11 +47,15 @@ func _ready() -> void:
 		var sid: String = s["id"]
 		card.add_child(UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 380))
 		cards.add_child(card)
-	var coop := CheckButton.new()
-	coop.text = "Open to co-op (LAN and internet, UDP port %d)" % Net.DEFAULT_PORT
-	coop.focus_mode = Control.FOCUS_ALL
-	coop.toggled.connect(func(v): host_coop = v)
-	vb.add_child(coop)
+	var coop_row := HBoxContainer.new()
+	var cl := UIKit.label("Co-op", 22)
+	cl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	cl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	coop_row.add_child(cl)
+	var coop := OptSelector.new().setup(["Solo", "Open to friends"], 1 if host_coop else 0)
+	coop.value_changed.connect(func(i): host_coop = i == 1)
+	coop_row.add_child(coop)
+	vb.add_child(coop_row)
 	vb.add_child(UIKit.button("Back", func():
 		Audio.ui("ui_back")
 		queue_free()))

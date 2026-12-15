@@ -238,11 +238,11 @@ func rumble(weak: float, strong: float, duration: float) -> void:
 
 
 const PAD_GLYPHS := {"interact": "A", "dodge": "B", "reload": "X", "inventory": "Y", "attack": "RT", "aim": "LT",
-	"weapon_next": "RB", "weapon_prev": "LB", "pause": "Menu", "journal": "View", "sprint": "LS", "flashlight": "D-Pad Right",
+	"weapon_next": "RB", "weapon_prev": "LB", "pause": "Menu", "journal": "View", "sprint": "L3", "flashlight": "D-Pad Right",
 	"quick_use": "D-Pad Left", "zoom_in": "D-Pad Up", "zoom_out": "D-Pad Down", "ui_accept": "A", "ui_cancel": "B",
 	"tab_next": "RB", "tab_prev": "LB", "ui_alt": "X", "ui_alt2": "Y"}
 const KEY_GLYPHS := {"interact": "E", "dodge": "Space", "reload": "R", "inventory": "Tab", "attack": "LMB", "aim": "RMB",
-	"weapon_next": "2 / Wheel", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Shift", "flashlight": "F",
+	"weapon_next": "2 / Wheel", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Caps Lock", "flashlight": "F",
 	"quick_use": "Q", "zoom_in": "Wheel Up", "zoom_out": "Wheel Down", "ui_accept": "Enter", "ui_cancel": "Esc",
 	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y"}
 
@@ -309,7 +309,8 @@ func _setup_input() -> void:
 	_ensure("inventory"); _add_key("inventory", [KEY_TAB, KEY_I]); _add_pad("inventory", JOY_BUTTON_Y)
 	_ensure("weapon_next"); _add_key("weapon_next", [KEY_2]); _add_mouse("weapon_next", MOUSE_BUTTON_WHEEL_DOWN); _add_pad("weapon_next", JOY_BUTTON_RIGHT_SHOULDER)
 	_ensure("weapon_prev"); _add_key("weapon_prev", [KEY_1]); _add_pad("weapon_prev", JOY_BUTTON_LEFT_SHOULDER)
-	_ensure("sprint"); _add_key("sprint", [KEY_SHIFT]); _add_pad("sprint", JOY_BUTTON_LEFT_STICK)
+	_ensure("sprint"); _add_key("sprint", [KEY_CAPSLOCK]); _add_pad("sprint", JOY_BUTTON_LEFT_STICK)  # toggle run
+	_ensure("sprint_hold"); _add_key("sprint_hold", [KEY_SHIFT])  # hold to run (keyboard)
 	_ensure("flashlight"); _add_key("flashlight", [KEY_F]); _add_pad("flashlight", JOY_BUTTON_DPAD_RIGHT)
 	_ensure("quick_use"); _add_key("quick_use", [KEY_Q]); _add_pad("quick_use", JOY_BUTTON_DPAD_LEFT)
 	_ensure("zoom_in"); _add_key("zoom_in", [KEY_EQUAL, KEY_KP_ADD]); _add_mouse("zoom_in", MOUSE_BUTTON_WHEEL_UP); _add_pad("zoom_in", JOY_BUTTON_DPAD_UP)
