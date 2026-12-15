@@ -57,6 +57,7 @@ var data := {
 	"saturation": 0.95,
 	"gamma": 1.0,
 	"camera_shake": true,
+	"ragdolls": true,
 	"fov": 34.0,
 	# audio
 	"vol_master": 0.9,

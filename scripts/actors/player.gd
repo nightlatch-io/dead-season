@@ -71,7 +71,7 @@ func setup(p_game: Node, p_peer: int, p_survivor: String, local: bool) -> void:
 	add_child(shape)
 	rig = HumanoidRig.new()
 	add_child(rig)
-	rig.build(sdef.get("colors", {}), false, 1.0, hash(survivor_id))
+	rig.build(sdef.get("colors", {}), false, 1.0, hash(survivor_id), sdef.get("look", {}))
 	lantern = OmniLight3D.new()
 	lantern.light_color = Color(1.0, 0.72, 0.42)
 	lantern.light_energy = 0.0
@@ -203,6 +203,9 @@ func _physics_process(delta: float) -> void:
 			invuln = 0.3
 			dodge_dir = dir.normalized() if dir.length() > 0.1 else -transform.basis.z
 			Audio.sfx("swing", -10)
+			if dir.length() > 0.1:
+				look_at(global_position + dodge_dir, Vector3.UP)
+			rig.dodge(0.5)
 	velocity += knock
 	knock = knock.move_toward(Vector3.ZERO, delta * 25.0)
 	if not is_on_floor():
@@ -423,6 +426,7 @@ func start_reload() -> void:
 		return
 	reload_t = float(w.get("reload", 2.0)) * float(sdef.get("trait", {}).get("reload_mult", 1.0))
 	Audio.sfx("hammer", -10)
+	rig.reload(reload_t)
 
 
 func _finish_reload() -> void:
@@ -628,6 +632,7 @@ func begin_search(it: Interactable, seconds: float) -> void:
 	searching = it
 	searching_t = 0.0
 	set_meta("search_len", seconds)
+	rig.gesture("Chest_Open" if seconds > 1.2 else "Interact", seconds, true)
 	game.make_noise(global_position, 3.0)
 
 

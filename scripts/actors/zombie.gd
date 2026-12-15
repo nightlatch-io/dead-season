@@ -28,6 +28,8 @@ var stuck_t := 0.0
 var groan_t := 0.0
 var repath_t := 0.0
 var rig: HumanoidRig
+var last_hit_dir := Vector3.ZERO
+var last_hit_force := 1.0
 var agent: NavigationAgent3D
 var game: Node
 var is_host := true
@@ -296,7 +298,12 @@ func take_hit(amount: float, dir: Vector3, knock_force: float) -> bool:
 		return false
 	hp -= amount
 	knock += dir.normalized() * knock_force * 2.0 / float(def.get("scale", 1.0))
-	rig.hit_react()
+	last_hit_dir = dir.normalized()
+	last_hit_force = knock_force
+	if knock_force >= 2.0 and float(def.get("scale", 1.0)) < 1.4:
+		rig.heavy_hit()
+	else:
+		rig.hit_react()
 	if hook and hook.has_method("on_hit"):
 		hook.on_hit(self, amount)
 	if state in [S.IDLE, S.WANDER, S.INVESTIGATE]:
@@ -315,13 +322,14 @@ func die() -> void:
 	remove_from_group("damageable")
 	collision_layer = 0
 	collision_mask = 1
-	rig.die()
+	rig.die(last_hit_dir * (2.0 + last_hit_force * 2.5))
 	if hook and hook.has_method("on_death"):
 		hook.on_death(self)
 	if is_host and bp.get("explode_on_death", false):
 		game.explode(global_position, float(bp.get("explode_radius", 3.5)), float(bp.get("explode_damage", 30)))
 	var tw := create_tween()
 	tw.tween_interval(12.0)
+	tw.tween_callback(rig.sink)
 	tw.tween_property(self, "position:y", -1.2, 3.0)
 	tw.tween_callback(queue_free)
 

@@ -72,7 +72,7 @@ func _process(delta: float) -> void:
 	camera.look_at(Vector3(0, 2.5, -2), Vector3.UP)
 	for c in get_children():
 		if c is HumanoidRig and c.has_meta("idle"):
-			c.animate(delta, 0.15)
+			c.animate(delta, 0.3)
 
 
 func _build_ui() -> void:

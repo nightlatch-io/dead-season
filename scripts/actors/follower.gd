@@ -39,7 +39,7 @@ func setup(p_game: Node, sid: String, p_leader: Node3D, host: bool, slot: int) -
 	add_child(shape)
 	rig = HumanoidRig.new()
 	add_child(rig)
-	rig.build(sdef.get("colors", {}), false, 1.0, hash(sid))
+	rig.build(sdef.get("colors", {}), false, 1.0, hash(sid), sdef.get("look", {}))
 	var w := weapon()
 	rig.set_weapon(w.get("model", "none"), w.has("ammo"))
 	var l := Props.label3d(self, sdef.get("name", sid), Vector3(0, 2.3, 0), 30, Color(0.7, 0.8, 0.6))

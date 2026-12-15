@@ -1,8 +1,10 @@
 class_name HumanoidRig
 extends Node3D
-## Procedural humanoid built from primitives with code-driven animation
-## (walk cycle, melee swing, aiming, hit flinch, zombie shamble, death fall).
-## Placeholder for skinned characters; faces -Z like look_at().
+## A survivor or zombie body. Uses the skinned, motion-captured CharModel
+## (Quaternius CC0 characters + Universal Animation Library) when the assets
+## are present, and falls back to the old primitive rig otherwise (that path
+## is kept for headless tests and mods that strip the models).
+## Faces -Z like look_at().
 
 var hips: Node3D
 var spine: Node3D
@@ -24,9 +26,161 @@ var firearm := false
 var dead := false
 var lean := 0.0
 var _seed := 0.0
+var model: CharModel
+var weapon_kind := "none"
+var _swing_i := 0
+var _was_aiming := false
+
+const HAIRS_M := ["Hair_SimpleParted", "Hair_Buzzed", "", "Hair_SimpleParted", "Hair_Buzzed"]
+const HAIRS_F := ["Hair_Long", "Hair_Buns", "Hair_BuzzedFemale", "Hair_Long"]
 
 
-func build(colors: Dictionary, is_zombie := false, scale_f := 1.0, seed_v := 0) -> void:
+func build(colors: Dictionary, is_zombie := false, scale_f := 1.0, seed_v := 0, look := {}) -> void:
+	zombie = is_zombie
+	_seed = float(seed_v % 1000) * 0.37
+	if not CharModel.available() or DisplayServer.get_name() == "headless":
+		_build_procedural(colors, is_zombie, scale_f, seed_v)
+		return
+	scale = Vector3.ONE * scale_f
+	var l := look.duplicate() if not look.is_empty() else HumanoidRig.random_look(seed_v, is_zombie)
+	if colors.has("hair") and not l.has("hair_tint"):
+		l["hair_tint"] = Content.color(colors["hair"]).lightened(0.15) * 1.6
+	if is_zombie:
+		var r := RandomNumberGenerator.new()
+		r.seed = seed_v
+		var sk := Content.color(colors.get("skin", "#7c8a6a"))
+		l["skin_tint"] = Color(sk.r * 1.15, sk.g * 1.15, sk.b * 1.15)
+		var c := Content.color(colors.get("cloth", "#4a4038"))
+		l["tint"] = Color(0.55, 0.52, 0.48).lerp(c * 1.6, 0.35) * r.randf_range(0.8, 1.0)
+		l["hair_tint"] = Color(0.45, 0.43, 0.4)
+	model = CharModel.new()
+	add_child(model)
+	model.build(l, is_zombie)
+	weapon_holder = model.weapon_socket
+
+
+## Deterministic look for anyone without one in their data.
+static func random_look(seed_v: int, is_zombie := false) -> Dictionary:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_v
+	var female := r.randf() < 0.45
+	var look := {"body": "Female" if female else "Male", "outfit": "Peasant" if r.randf() < 0.65 else "Ranger",
+		"variant": r.randi_range(1, 3)}
+	var hairs: Array = HAIRS_F if female else HAIRS_M
+	look["hair"] = hairs[r.randi() % hairs.size()]
+	if not female and r.randf() < 0.4:
+		look["beard"] = true
+	return look
+
+
+func set_weapon(model_id: String, is_firearm: bool) -> void:
+	firearm = is_firearm
+	weapon_kind = model_id
+	if model == null:
+		_set_weapon_procedural(model_id, is_firearm)
+		return
+	if weapon_node:
+		weapon_node.queue_free()
+		weapon_node = null
+	weapon_node = WeaponModels.build(model_id)
+	if weapon_node and weapon_holder:
+		weapon_holder.add_child(weapon_node)
+
+
+func swing(duration := 0.4) -> void:
+	swing_t = 0.0
+	swing_len = max(0.15, duration)
+	if model == null:
+		_swing_procedural(duration)
+		return
+	_swing_i += 1
+	var clip := "Sword_Regular_A"
+	if zombie:
+		clip = "Zombie_Scratch"
+		model.upper(clip, maxf(duration * 1.6, 0.6))
+		return
+	match weapon_kind:
+		"none", "":
+			clip = "Punch_Jab" if _swing_i % 2 == 0 else "Punch_Cross"
+		"knife", "machete":
+			clip = "Sword_Regular_A" if _swing_i % 2 == 0 else "Sword_Regular_B"
+		"bat", "pipe":
+			clip = "Melee_Hook" if _swing_i % 2 == 0 else "Sword_Regular_B"
+		"axe", "pitchfork":
+			clip = "Sword_Attack"
+		_:
+			if firearm or weapon_kind == "crossbow":
+				clip = "Pistol_Shoot"
+	model.upper(clip, maxf(duration, 0.25) if clip != "Sword_Attack" else maxf(duration * 1.4, 0.5))
+
+
+func hit_react() -> void:
+	if model == null:
+		_hit_procedural()
+		return
+	flinch = 1.0
+	model.upper("Hit_Chest" if randf() < 0.5 else "Hit_Head", 0.3)
+
+
+func heavy_hit() -> void:
+	if model:
+		model.full("Hit_Knockback", 0.7)
+	else:
+		hit_react()
+
+
+func dodge(duration := 0.45) -> void:
+	if model:
+		model.full("Roll", duration)
+
+
+func reload(duration := 1.0) -> void:
+	if model:
+		model.upper("Pistol_Reload", duration)
+
+
+func gesture(clip: String, duration := -1.0, full_body := false) -> void:
+	if model:
+		if full_body:
+			model.full(clip, duration)
+		else:
+			model.upper(clip, duration)
+
+
+func die(impulse := Vector3.ZERO) -> void:
+	if model == null:
+		_die_procedural()
+		return
+	dead = true
+	if weapon_node and is_instance_valid(weapon_node):
+		weapon_node.visible = false
+	var use_ragdoll: bool = impulse != Vector3.ZERO and bool(Settings.get_val("ragdolls", true))
+	if not (use_ragdoll and model.ragdoll(impulse)):
+		model.die()
+
+
+func sink() -> void:
+	if model:
+		model.ragdoll_sink()
+
+
+func animate(delta: float, speed_ratio: float) -> void:
+	if model == null:
+		_animate_procedural(delta, speed_ratio)
+		return
+	if dead:
+		return
+	flinch = move_toward(flinch, 0.0, delta * 4.0)
+	if swing_t >= 0.0:
+		swing_t += delta
+		if swing_t >= swing_len:
+			swing_t = -1.0
+	model.set_locomotion(speed_ratio, delta)
+	var aim_now := aiming and firearm
+	model.set_aim(1.0 if aim_now else 0.0)
+
+
+func _build_procedural(colors: Dictionary, is_zombie := false, scale_f := 1.0, seed_v := 0) -> void:
 	zombie = is_zombie
 	_seed = float(seed_v % 1000) * 0.37
 	scale = Vector3.ONE * scale_f
@@ -113,7 +267,7 @@ func _limb(parent: Node3D, at: Vector3, radius: float, length: float, m_upper: M
 	return pivot
 
 
-func set_weapon(model: String, is_firearm: bool) -> void:
+func _set_weapon_procedural(model: String, is_firearm: bool) -> void:
 	firearm = is_firearm
 	if weapon_node:
 		weapon_node.queue_free()
@@ -123,16 +277,16 @@ func set_weapon(model: String, is_firearm: bool) -> void:
 		weapon_holder.add_child(weapon_node)
 
 
-func swing(duration := 0.4) -> void:
+func _swing_procedural(duration := 0.4) -> void:
 	swing_t = 0.0
 	swing_len = max(0.15, duration)
 
 
-func hit_react() -> void:
+func _hit_procedural() -> void:
 	flinch = 1.0
 
 
-func die() -> void:
+func _die_procedural() -> void:
 	dead = true
 	var tw := create_tween()
 	var side := 1.0 if randf() < 0.5 else -1.0
@@ -142,7 +296,7 @@ func die() -> void:
 
 
 ## speed_ratio 0..1+ (how fast we're moving relative to walk speed)
-func animate(delta: float, speed_ratio: float) -> void:
+func _animate_procedural(delta: float, speed_ratio: float) -> void:
 	if dead or hips == null:
 		return
 	var t := Time.get_ticks_msec() / 1000.0 + _seed

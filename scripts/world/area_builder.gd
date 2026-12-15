@@ -267,7 +267,7 @@ func _interactable(d: Dictionary) -> void:
 			var rig := HumanoidRig.new()
 			it.add_child(rig)
 			var sd := Content.get_entry("survivors", d.get("survivor", ""))
-			rig.build(sd.get("colors", {}), false, 1.0, hash(d.get("survivor", "")))
+			rig.build(sd.get("colors", {}), false, 1.0, hash(d.get("survivor", "")), sd.get("look", {}))
 			it.set_meta("rig", rig)
 			var hl := Props.label3d(it, "HELP", Vector3(0, 2.5, 0), 48, Color(0.95, 0.85, 0.6))
 			hl.billboard = BaseMaterial3D.BILLBOARD_ENABLED

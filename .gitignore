@@ -1,2 +1,5 @@
 .godot/
 builds/
+tools/.venv/
+tools/voices/
+raw_assets/
