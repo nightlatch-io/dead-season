@@ -8,6 +8,7 @@
      "interactables": [
        {"type": "travel", "pos": [3, 54], "label": "Road home"},
        {"type": "rescue", "survivor": "jonah", "pos": [22, -14], "label": "Jonah Pike (trapped in the garage)"},
+       {"type": "rescue", "survivor": "mike", "pos": [-36, -5], "label": "Mike Delgado (barricaded in the house)"},
        {"type": "nest", "id": "out_nest", "pos": [-24, -30], "hp": 400, "spawn": {"walker": 3, "runner": 1}, "interval": 22},
        {"type": "container", "id": "out_gas_counter", "kind": "cabinet", "pos": [-12, 2], "loot_table": "shop", "respawn_days": 5},
        {"type": "container", "id": "out_gas_back", "kind": "locker", "pos": [-15, 4], "loot_table": "garage", "respawn_days": 5},

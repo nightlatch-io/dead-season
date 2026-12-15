@@ -606,7 +606,65 @@ static func sign_post(d: Dictionary) -> Node3D:
 
 # ====================================================================== nature
 
+## CC0 Quaternius glTF models (assets/models/...), cached per path.
+static var _scenes: Dictionary = {}
+static var _leaf_mats: Dictionary = {}
+
+
+static func model(path: String) -> Node3D:
+	if not _scenes.has(path):
+		_scenes[path] = load(path) if ResourceLoader.exists(path) else null
+	var ps: PackedScene = _scenes[path]
+	return ps.instantiate() if ps else null
+
+
+static func nature(name: String, r: RandomNumberGenerator, scale_range := Vector2(0.9, 1.15)) -> Node3D:
+	var m := model("res://assets/models/nature/%s.gltf" % name)
+	if m == null:
+		return null
+	var root := Node3D.new()
+	root.add_child(m)
+	m.scale = Vector3.ONE * r.randf_range(scale_range.x, scale_range.y)
+	_season_tint(m)
+	return root
+
+
+## Leaves follow the season's foliage colour (green, then rust, then bare).
+static func _season_tint(n: Node) -> void:
+	var fol: Color = Content.color(GameState.season().get("foliage", "#5a7a2a")) if GameState.has_method("season") else Color(0.35, 0.48, 0.16)
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = c
+		for i in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(i)
+			if mat is BaseMaterial3D and ("Leaf" in mat.resource_name or "Leaves" in mat.resource_name or "Grass" in mat.resource_name):
+				var k := "%s|%s" % [mat.resource_name, fol.to_html()]
+				if not _leaf_mats.has(k):
+					var d: BaseMaterial3D = mat.duplicate()
+					var lum := maxf(fol.get_luminance(), 0.05)
+					var t := Color(fol.r / lum, fol.g / lum, fol.b / lum) * 0.55
+					var tc := Color(1, 1, 1).lerp(t, 0.55)
+					var cl := tc.get_luminance()
+					d.albedo_color = Color(cl, cl, cl).lerp(tc, 0.6) * 0.72
+					d.albedo_color.a = 1.0
+					_leaf_mats[k] = d
+				mi.set_surface_override_material(i, _leaf_mats[k])
+
+
 static func tree(r: RandomNumberGenerator, leaf_density: float, kind := "tree") -> Node3D:
+	var pick := ""
+	if kind == "dead_tree" or leaf_density < 0.15 or r.randf() > leaf_density + 0.3:
+		pick = ("DeadTree_%d" if r.randf() < 0.6 else "TwistedTree_%d") % r.randi_range(1, 5)
+	elif kind == "orchard":
+		pick = "TwistedTree_%d" % r.randi_range(1, 5)
+	else:
+		pick = ("CommonTree_%d" if r.randf() < 0.7 else "TwistedTree_%d") % r.randi_range(1, 5)
+	var mt := nature(pick, r, Vector2(0.6, 0.8) if kind == "orchard" else Vector2(0.9, 1.3))
+	if mt:
+		return mt
+	return _tree_procedural(r, leaf_density, kind)
+
+
+static func _tree_procedural(r: RandomNumberGenerator, leaf_density: float, kind := "tree") -> Node3D:
 	var root := Node3D.new()
 	var h := r.randf_range(4.5, 8.0) if kind != "orchard" else r.randf_range(2.6, 3.6)
 	var trunk_r := r.randf_range(0.18, 0.35) if kind != "orchard" else 0.14
@@ -632,6 +690,9 @@ static func tree(r: RandomNumberGenerator, leaf_density: float, kind := "tree") 
 
 
 static func pine(r: RandomNumberGenerator) -> Node3D:
+	var mt := nature("Pine_%d" % r.randi_range(1, 5), r, Vector2(0.9, 1.4))
+	if mt:
+		return mt
 	var root := Node3D.new()
 	var h := r.randf_range(6.0, 11.0)
 	cyl(root, 0.12, 0.3, h * 0.4, Vector3(0, h * 0.2, 0), Mats.bark(), Vector3.ZERO, 6)
@@ -646,8 +707,13 @@ static func pine(r: RandomNumberGenerator) -> Node3D:
 
 
 static func rock(r: RandomNumberGenerator) -> Node3D:
-	var root := Node3D.new()
 	var s := r.randf_range(0.5, 1.8)
+	var mt := nature("Rock_Medium_%d" % r.randi_range(1, 3), r, Vector2(s * 0.7, s * 0.9))
+	if mt:
+		if s > 1.0:
+			col_cyl(body(mt), s * 0.9, s, Vector3(0, s * 0.3, 0))
+		return mt
+	var root := Node3D.new()
 	var rm := Mats.stone(Color(0.36, 0.35, 0.33).lightened(r.randf() * 0.1))
 	sphere(root, s, Vector3(0, s * 0.25, 0), rm, Vector3(r.randf_range(0.9, 1.6), r.randf_range(0.45, 0.8), r.randf_range(0.9, 1.4)), 7)
 	if r.randf() < 0.5:
@@ -661,6 +727,11 @@ static func rock(r: RandomNumberGenerator) -> Node3D:
 
 
 static func bush(r: RandomNumberGenerator, leaf_density: float) -> Node3D:
+	if leaf_density > 0.05:
+		var names := ["Bush_Common", "Bush_Common", "Fern_1", "Plant_1_Big", "Plant_7_Big"]
+		var mt := nature(names[r.randi() % names.size()], r, Vector2(0.8, 1.3))
+		if mt:
+			return mt
 	var root := Node3D.new()
 	var fm := Mats.foliage(Color(0.24, 0.3, 0.13))
 	var twig := Mats.bark()
@@ -674,7 +745,17 @@ static func bush(r: RandomNumberGenerator, leaf_density: float) -> Node3D:
 	return root
 
 
+const CLUTTER := ["Barrel", "Bucket_Wooden_1", "Bucket_Metal", "FarmCrate_Empty", "Crate_Wooden", "Bag", "Pot_1", "Vase_Rubble_Medium", "Stool", "Chair_1"]
+
+
 static func debris(r: RandomNumberGenerator) -> Node3D:
+	if r.randf() < 0.45:
+		var pm := prop_model(CLUTTER[r.randi() % CLUTTER.size()])
+		if pm:
+			if r.randf() < 0.3:
+				pm.get_child(0).rotation_degrees = Vector3(r.randf_range(70, 90), 0, 0)  # knocked over
+				pm.get_child(0).position.y = 0.25
+			return pm
 	var root := Node3D.new()
 	match r.randi() % 6:
 		0:
@@ -695,7 +776,7 @@ static func debris(r: RandomNumberGenerator) -> Node3D:
 ## Grass as a MultiMesh of small blade clusters.
 static func grass_field(size: Vector2, density: float, avoid: Callable, seed_v: int) -> MultiMeshInstance3D:
 	var r := rng_for(seed_v)
-	var count := int(size.x * size.y * 0.35 * density)
+	var count := int(size.x * size.y * 0.5 * density)
 	var mesh := _blade_mesh()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -722,20 +803,31 @@ static var _blades: ArrayMesh
 static func _blade_mesh() -> ArrayMesh:
 	if _blades:
 		return _blades
+	# a loose tuft of thin, curved blades (3 segments each)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var r := rng_for(5)
-	for i in 7:
+	for i in 16:
 		var a := r.randf() * TAU
-		var off := Vector3(r.randf_range(-0.25, 0.25), 0, r.randf_range(-0.25, 0.25))
-		var h := r.randf_range(0.35, 0.75)
-		var w := 0.06
-		var side := Vector3(cos(a), 0, sin(a)) * w
-		var lean := Vector3(r.randf_range(-0.15, 0.15), 0, r.randf_range(-0.15, 0.15))
-		st.set_normal(Vector3.UP)
-		st.add_vertex(off - side)
-		st.add_vertex(off + side)
-		st.add_vertex(off + Vector3(0, h, 0) + lean)
+		var off := Vector3(r.randf_range(-0.3, 0.3), 0, r.randf_range(-0.3, 0.3))
+		var h := r.randf_range(0.28, 0.62)
+		var w := r.randf_range(0.018, 0.03)
+		var side := Vector3(cos(a), 0, sin(a))
+		var bend := Vector3(-sin(a), 0, cos(a)) * r.randf_range(0.08, 0.22)
+		var pts: Array[Vector3] = []
+		for k in 4:
+			var t := k / 3.0
+			pts.append(off + Vector3(0, h * t, 0) + bend * t * t)
+		for k in 3:
+			var w0 := w * (1.0 - k / 3.0)
+			var w1 := w * (1.0 - (k + 1) / 3.0)
+			var p0 := pts[k] - side * w0
+			var p1 := pts[k] + side * w0
+			var p2 := pts[k + 1] - side * w1
+			var p3 := pts[k + 1] + side * w1
+			st.set_normal(Vector3.UP)
+			for v in [p0, p1, p3, p0, p3, p2]:
+				st.add_vertex(v)
 	_blades = st.commit()
 	return _blades
 
@@ -924,7 +1016,24 @@ static func smoke_particles(pos: Vector3) -> GPUParticles3D:
 
 
 ## Container visuals for loot spots.
+static func prop_model(name: String, scl := 1.0) -> Node3D:
+	var m := model("res://assets/models/props/%s.gltf" % name)
+	if m == null:
+		return null
+	var root := Node3D.new()
+	m.scale = Vector3.ONE * scl
+	root.add_child(m)
+	return root
+
+
+const CONTAINER_MODELS := {"crate": "Crate_Wooden", "cabinet": "Cabinet", "locker": "Crate_Metal", "safe": "Chest_Wood"}
+
+
 static func container(kind: String) -> Node3D:
+	if CONTAINER_MODELS.has(kind):
+		var pm := prop_model(CONTAINER_MODELS[kind])
+		if pm:
+			return pm
 	var root := Node3D.new()
 	match kind:
 		"crate":

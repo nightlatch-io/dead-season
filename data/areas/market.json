@@ -8,6 +8,7 @@
      "interactables": [
        {"type": "travel", "pos": [-54, 4], "label": "Road home"},
        {"type": "rescue", "survivor": "wren", "pos": [20, 22], "label": "Wren Ashby (hiding in the hardware store)"},
+       {"type": "rescue", "survivor": "karen", "pos": [-14, -19], "label": "Karen Brooks (locked in the pharmacy)"},
        {"type": "nest", "id": "mkt_nest1", "pos": [2, -26], "hp": 450, "spawn": {"walker": 3, "bloater": 1}, "interval": 20},
        {"type": "nest", "id": "mkt_nest2", "pos": [34, -4], "hp": 450, "spawn": {"walker": 2, "runner": 2}, "interval": 20},
        {"type": "container", "id": "mkt_general1", "kind": "cabinet", "pos": [-16, -14], "loot_table": "shop", "respawn_days": 4},

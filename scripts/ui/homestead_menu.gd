@@ -72,43 +72,48 @@ func _bonus_text(b: Dictionary) -> String:
 
 func _buildings(box: VBoxContainer) -> void:
 	UIKit.clear(box)
-	box.add_child(UIKit.label("Build speed x%.2f (assign builders on the Survivors tab). Construction continues while you are away." % GameState.build_speed(), 17, UIKit.MUTED))
 	for b in Content.list("buildings"):
 		var id: String = b["id"]
 		var st: Dictionary = GameState.buildings.get(id, {"level": 0, "target": 0})
 		var lvl := int(st["level"])
 		var cur := GameState.building_level_def(id, lvl)
-		var row := VBoxContainer.new()
-		row.add_theme_constant_override("separation", 2)
-		var head := "[b][color=#c9a45c]%s[/color][/b]  -  %s (level %d)\n[i]%s[/i]" % [b.get("name", id), cur.get("name", "?"), lvl, b.get("desc", "")]
-		if not cur.get("bonus", {}).is_empty():
-			head += "\nNow: " + _bonus_text(cur["bonus"])
-		row.add_child(UIKit.rich(head))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 16)
+		var name_l := UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n[color=#a09478]%s[/color]" % [b.get("name", id), cur.get("name", "Not built") if lvl > 0 else "Not built"])
+		name_l.custom_minimum_size = Vector2(300, 0)
+		name_l.add_theme_font_size_override("normal_font_size", 22)
+		name_l.add_theme_font_size_override("bold_font_size", 24)
+		row.add_child(name_l)
+		var right := VBoxContainer.new()
+		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(right)
 		if int(st["target"]) > lvl:
 			var pb := UIKit.bar(UIKit.GOLD, float(st["hours"]))
 			pb.value = float(st["progress"])
-			pb.custom_minimum_size = Vector2(500, 14)
-			row.add_child(UIKit.label("Under construction: %.0f of %.0f hours" % [float(st["progress"]), float(st["hours"])], 17))
-			row.add_child(pb)
+			pb.custom_minimum_size = Vector2(420, 16)
+			right.add_child(UIKit.label("Building... %d h left" % int(ceil(float(st["hours"]) - float(st["progress"]))), 20))
+			right.add_child(pb)
 		else:
 			var nxt := GameState.building_level_def(id, lvl + 1)
 			if nxt.is_empty():
-				row.add_child(UIKit.label("Fully upgraded.", 17, UIKit.MUTED))
+				right.add_child(UIKit.label("Complete", 20, UIKit.MUTED))
 			else:
-				row.add_child(UIKit.rich("Next: [b]%s[/b]  (%d h)  %s\nCost: %s" % [nxt.get("name", ""), int(nxt.get("hours", 0)), _bonus_text(nxt.get("bonus", {})), _cost_text(nxt.get("cost", {}))]))
 				var do_build := func():
 					GameState.req("start_build", [id])
 					Audio.sfx("hammer")
-				var btn := UIKit.button("Build %s" % nxt.get("name", ""), do_build, 420)
+				var btn := UIKit.button("%s %s  ·  %d h" % ["Upgrade to" if lvl > 0 else "Build", nxt.get("name", ""), int(nxt.get("hours", 0))], do_build, 520)
 				btn.disabled = not GameState.can_afford(nxt.get("cost", {}))
-				row.add_child(btn)
-		row.add_child(HSeparator.new())
+				UIKit.speak_on_focus(btn, b.get("desc", ""))
+				right.add_child(btn)
+				var c := UIKit.rich(_cost_text(nxt.get("cost", {})))
+				c.add_theme_font_size_override("normal_font_size", 19)
+				right.add_child(c)
 		box.add_child(row)
+		box.add_child(HSeparator.new())
 
 
 func _survivors(box: VBoxContainer) -> void:
 	UIKit.clear(box)
-	box.add_child(UIKit.label("Press a survivor's job to cycle it. 'Play as' swaps who you control (at the homestead).", 17, UIKit.MUTED))
 	for sid in GameState.roster.keys():
 		var r: Dictionary = GameState.roster[sid]
 		if not r["alive"]:
@@ -116,9 +121,22 @@ func _survivors(box: VBoxContainer) -> void:
 		var sd := Content.get_entry("survivors", sid)
 		var owner := GameState.survivor_controlled_by(sid)
 		var row := HBoxContainer.new()
-		var info := UIKit.rich("[b]%s[/b]  [color=#a09070]%s[/color]\nhp %d  morale %d  speed x%.2f  best: %s" % [sd.get("name", sid), sd.get("trait", {}).get("name", ""),
-			int(r["hp"]), int(r.get("morale", 70)), float(sd.get("speed", 1)), _best(sd)])
-		info.custom_minimum_size = Vector2(520, 0)
+		row.add_theme_constant_override("separation", 14)
+		var tex := Portraits.get_tex(sid, sd)
+		if tex:
+			var t := TextureRect.new()
+			t.texture = tex
+			t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			t.custom_minimum_size = Vector2(64, 64)
+			row.add_child(t)
+		var info := VBoxContainer.new()
+		info.custom_minimum_size = Vector2(330, 0)
+		info.add_child(UIKit.rich("[b]%s[/b]  [color=#a09070]%s[/color]" % [sd.get("name", sid), sd.get("trait", {}).get("name", "")]))
+		var hb := UIKit.bar(Color(0.6, 0.12, 0.08), float(sd.get("health", 100)))
+		hb.value = float(r["hp"])
+		hb.custom_minimum_size = Vector2(240, 10)
+		info.add_child(hb)
 		row.add_child(info)
 		if owner != 0:
 			row.add_child(UIKit.label("Played by %s" % Net.player_name(owner), 18, Color(0.5, 0.65, 0.8)))
@@ -130,8 +148,8 @@ func _survivors(box: VBoxContainer) -> void:
 				if nj == "expedition" and GameState.roster.values().filter(func(x): return x.get("job") == "expedition").size() >= 2:
 					nj = JOBS[(i + 2) % JOBS.size()]
 				GameState.req("assign_job", [sid, nj])
-			var jb := UIKit.button("Job: %s" % job.capitalize(), cycle, 220)
-			jb.tooltip_text = JOB_DESC.get(job, "")
+			var jb := UIKit.button("Job: %s" % job.capitalize(), cycle, 240)
+			UIKit.speak_on_focus(jb, JOB_DESC.get(job, ""))
 			row.add_child(jb)
 			var play := func():
 				var g := game
@@ -145,9 +163,10 @@ func _survivors(box: VBoxContainer) -> void:
 					g.respawn_as(sid)
 				else:
 					g.load_area("homestead", Vector2(g.local_player.global_position.x, g.local_player.global_position.z))
-			row.add_child(UIKit.button("Play as", play, 140))
+			var pb := UIKit.button("Play as", play, 140)
+			UIKit.speak_on_focus(pb, sd.get("bio", ""))
+			row.add_child(pb)
 		box.add_child(row)
-		box.add_child(UIKit.label("    " + JOB_DESC.get(r.get("job", "idle"), ""), 15, UIKit.MUTED))
 
 
 func _best(sd: Dictionary) -> String:
@@ -160,11 +179,14 @@ func _best(sd: Dictionary) -> String:
 func _defenses(box: VBoxContainer) -> void:
 	UIKit.clear(box)
 	var guards := mini(GameState._count_job("guard"), int(GameState.bonus("guard_slots")))
-	var t := "[b]Defense rating:[/b] %d\n[b]Expected raid tonight:[/b] about %d of the dead (threat %d)\n" % [int(GameState.defense_rating()), int(GameState.raid_threat()), int(GameState.raid_threat() * 3.0)]
-	t += "[b]Walls:[/b] %d / %d\n[b]Guards posted:[/b] %d of %d posts\n\n" % [int(GameState.wall_hp), int(GameState.max_wall_hp()), guards, int(GameState.bonus("guard_slots"))]
-	t += "[i]If you are home at nightfall the raid is fought in person: the gate closes, the dead must break the palisade, guards shoot from the tower. If you are away (or asleep) it is resolved against your defense rating.[/i]"
-	box.add_child(UIKit.rich(t))
+	var t := "[b]Defense[/b]  %d\n[b]Tonight[/b]  about %d of the dead\n[b]Walls[/b]  %d / %d\n[b]Guards[/b]  %d of %d\n" % [int(GameState.defense_rating()), int(GameState.raid_threat()),
+		int(GameState.wall_hp), int(GameState.max_wall_hp()), guards, int(GameState.bonus("guard_slots"))]
+	var rt := UIKit.rich(t)
+	rt.add_theme_font_size_override("normal_font_size", 24)
+	rt.add_theme_font_size_override("bold_font_size", 24)
+	box.add_child(rt)
 	var rep := UIKit.button("Repair walls (lumber)", func(): GameState.req("repair_walls", []), 420)
+	UIKit.speak_on_focus(rep, Narrator.line("Be home at nightfall and you fight the raid yourself. Stay away, and the walls and guards must hold on their own."))
 	rep.disabled = GameState.wall_hp >= GameState.max_wall_hp() or GameState.stash_count("wood") <= 0
 	box.add_child(rep)
 
@@ -172,7 +194,6 @@ func _defenses(box: VBoxContainer) -> void:
 func _workshop(box: VBoxContainer) -> void:
 	UIKit.clear(box)
 	var tier := int(GameState.bonus("craft_tier"))
-	box.add_child(UIKit.label("Workshop tier %d. Crafted goods go into the stash." % tier, 17, UIKit.MUTED))
 	for r in GameState.recipes():
 		var id: String = r[0]
 		var needs: Dictionary = r[1]

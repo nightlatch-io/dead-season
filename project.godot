@@ -22,6 +22,7 @@ Audio="*res://scripts/autoload/audio.gd"
 GameState="*res://scripts/autoload/game_state.gd"
 SaveSystem="*res://scripts/autoload/save_system.gd"
 Net="*res://scripts/autoload/net.gd"
+Narrator="*res://scripts/autoload/narrator.gd"
 DevConsole="*res://scripts/dev/dev_console.gd"
 
 [display]

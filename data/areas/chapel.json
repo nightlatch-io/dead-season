@@ -8,6 +8,7 @@
      "interactables": [
        {"type": "travel", "pos": [3, 50], "label": "Road home"},
        {"type": "rescue", "survivor": "aldous", "pos": [0, -22], "label": "Father Aldous Crane (in the bell tower)"},
+       {"type": "rescue", "survivor": "danny", "pos": [26, 10], "label": "Danny Walsh (hiding in the house)"},
        {"type": "nest", "id": "chp_nest", "pos": [-22, -4], "hp": 550, "spawn": {"walker": 3, "lurker": 1}, "interval": 18},
        {"type": "container", "id": "chp_vestry", "kind": "cabinet", "pos": [6, -26], "loot_table": "church", "respawn_days": 5},
        {"type": "container", "id": "chp_pews", "kind": "crate", "pos": [-5, -16], "loot_table": "church", "respawn_days": 5},

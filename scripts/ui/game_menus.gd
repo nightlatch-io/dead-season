@@ -45,6 +45,7 @@ func build() -> void:
 
 func close() -> void:
 	Audio.ui("ui_back")
+	Narrator.stop()
 	queue_free()
 
 

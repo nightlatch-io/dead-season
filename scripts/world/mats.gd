@@ -8,6 +8,59 @@ static var _shader: Shader
 static var _ground: Shader
 static var _grass: Shader
 
+## Photo texture sets (CC0, Poly Haven) per painted-material key:
+## [slug, world scale, tint toward the palette colour, normal strength]
+const TEX := {
+	"wood": ["weathered_planks", 0.55, 0.25, 1.0],
+	"clap": ["weathered_plank_siding", 0.45, 0.55, 1.0],
+	"plaster": ["worn_plaster_wall", 0.3, 0.6, 0.8],
+	"roof": ["grey_roof_tiles", 0.4, 0.45, 1.0],
+	"stone": ["old_stone_wall", 0.35, 0.3, 1.0],
+	"metal": ["rusty_metal_02", 0.5, 0.3, 0.8],
+	"rust": ["rusty_metal_02", 0.6, 0.1, 0.8],
+	"cloth": ["hessian_230", 1.2, 0.7, 0.6],
+	"bark": ["bark_brown_02", 0.6, 0.2, 1.0],
+	"road_asphalt": ["asphalt_03", 0.18, 0.15, 0.8],
+	"road_town": ["road_damaged", 0.16, 0.1, 0.8],
+	"road_dirt": ["muddy_tracks", 0.16, 0.1, 1.0],
+	"cobble": ["overgrown_concrete_pavers", 0.22, 0.15, 1.0],
+	"earth": ["farm_soil", 0.4, 0.1, 1.0],
+	"soil": ["farm_soil", 0.4, 0.1, 1.0],
+	"furrow": ["farm_soil", 0.3, 0.1, 1.0],
+	"hay": ["thatch_roof_angled", 0.6, 0.3, 0.8],
+	"brick": ["red_brick", 0.4, 0.3, 1.0],
+	"corrugated": ["rusty_corrugated_iron", 0.4, 0.2, 1.0],
+}
+static var _tex_cache: Dictionary = {}
+
+
+static func tex(slug: String, kind: String) -> Texture2D:
+	var k := slug + "/" + kind
+	if not _tex_cache.has(k):
+		var path := "res://assets/textures/%s/%s.jpg" % [slug, kind]
+		_tex_cache[k] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[k]
+
+
+static func textures_on() -> bool:
+	return bool(Settings.get_val("photo_textures", true)) if Engine.get_main_loop() else true
+
+
+static func _apply_tex(m: ShaderMaterial, key: String) -> void:
+	var t: Array = TEX.get(key, TEX.get(key.get_slice("_", 0), []))
+	if t.is_empty() or not textures_on():
+		return
+	var a := tex(t[0], "albedo")
+	if a == null:
+		return
+	m.set_shader_parameter("use_tex", true)
+	m.set_shader_parameter("tex_albedo", a)
+	m.set_shader_parameter("tex_normal", tex(t[0], "normal"))
+	m.set_shader_parameter("tex_rough", tex(t[0], "rough"))
+	m.set_shader_parameter("tex_scale", t[1])
+	m.set_shader_parameter("tex_tint", t[2])
+	m.set_shader_parameter("normal_strength", t[3])
+
 
 static func noise() -> NoiseTexture2D:
 	if _noise == null:
@@ -37,6 +90,7 @@ static func painted(key: String, c1: Color, c2 = null, opts: Dictionary = {}) ->
 	m.set_shader_parameter("albedo", c1)
 	m.set_shader_parameter("albedo2", c2 if c2 is Color else c1.darkened(0.25))
 	m.set_shader_parameter("noise_tex", noise())
+	_apply_tex(m, key)
 	for o in opts.keys():
 		m.set_shader_parameter(o, opts[o])
 	_cache[k] = m
@@ -49,6 +103,19 @@ static func ground(palette: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _ground
 	m.set_shader_parameter("noise_tex", noise())
+	if textures_on():
+		var sets := {"grass": "leafy_grass", "dirt": "brown_mud_leaves_01", "mud": "muddy_tracks", "stone": "gravel_road", "snow": "snow_02"}
+		match palette:
+			"town":
+				sets["grass"] = "withered_grass"
+				sets["dirt"] = "dirt"
+			"hill":
+				sets["grass"] = "sparse_grass"
+				sets["dirt"] = "forest_floor"
+		m.set_shader_parameter("use_tex", true)
+		for k in sets:
+			m.set_shader_parameter(k + "_tex", tex(sets[k], "albedo"))
+			m.set_shader_parameter(k + "_nrm", tex(sets[k], "normal"))
 	match palette:
 		"town":
 			m.set_shader_parameter("grass", Color(0.22, 0.25, 0.14))

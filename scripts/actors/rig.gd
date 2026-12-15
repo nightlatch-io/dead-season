@@ -45,6 +45,10 @@ func build(colors: Dictionary, is_zombie := false, scale_f := 1.0, seed_v := 0, 
 	var l := look.duplicate() if not look.is_empty() else HumanoidRig.random_look(seed_v, is_zombie)
 	if colors.has("hair") and not l.has("hair_tint"):
 		l["hair_tint"] = Content.color(colors["hair"]).lightened(0.15) * 1.6
+	if not is_zombie and colors.has("skin") and not l.has("skin_tint"):
+		# the base texture is a light skin tone: scale it toward this survivor's
+		var sk := Content.color(colors["skin"])
+		l["skin_tint"] = Color(clampf(sk.r / 0.84, 0.3, 1.15), clampf(sk.g / 0.66, 0.3, 1.15), clampf(sk.b / 0.54, 0.3, 1.15))
 	if is_zombie:
 		var r := RandomNumberGenerator.new()
 		r.seed = seed_v

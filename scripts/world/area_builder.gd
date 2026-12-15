@@ -14,6 +14,8 @@ var heat: Array = []          # [Vector3, radius]
 var nests: Dictionary = {}
 var avoid_points: Array = []  # [Vector2, radius]
 var roads: Array = []         # [from, to, half_width]
+var footprints: Array = []    # minimap: [center Vector2, size Vector2, rot_deg, kind]
+const FOOTPRINT := {"house": [8, 8], "shop": [10, 8], "barn": [10, 14], "church": [10, 18], "gas_station": [14, 10], "bus": [3, 11], "car": [2, 4.4], "bandstand": [8, 8]}
 var leaf := 1.0
 var foliage := 1.0
 
@@ -206,6 +208,8 @@ func _prop(p: Dictionary) -> void:
 			return
 	if p.has("pos"):
 		avoid_points.append([_v2(p["pos"]), big + 2.0])
+		if FOOTPRINT.has(t):
+			footprints.append([_v2(p["pos"]), _v2(p.get("size", FOOTPRINT[t])), float(p.get("rot", 0)), t])
 
 
 func _interactable(d: Dictionary) -> void:

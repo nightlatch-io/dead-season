@@ -20,33 +20,54 @@ func build() -> void:
 	body.add_child(UIKit.button("Close", close))
 
 
+## A focusable row: big title, one short status line; its longer text is spoken.
+func _row(box: VBoxContainer, title: String, status: String, spoken: String) -> Button:
+	var b := Button.new()
+	b.flat = false
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, 64)
+	b.focus_mode = Control.FOCUS_ALL
+	var r := UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n%s" % [title, status])
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 14
+	r.offset_top = 6
+	r.add_theme_font_size_override("normal_font_size", 20)
+	r.add_theme_font_size_override("bold_font_size", 22)
+	b.add_child(r)
+	b.focus_entered.connect(func(): Audio.ui("ui_move"))
+	UIKit.speak_on_focus(b, spoken)
+	box.add_child(b)
+	return b
+
+
 func _tasks(box: VBoxContainer) -> void:
-	var active := ""
-	var done := ""
+	var done := []
 	for qid in GameState.quests.keys():
 		var q := Content.get_entry("quests", qid)
 		var qs: Dictionary = GameState.quests[qid]
-		if qs["state"] == "active":
-			active += "[b][color=#c9a45c]%s[/color][/b]\n[i]%s[/i]\n" % [q.get("title", qid), q.get("desc", "")]
-			var objs: Array = q.get("objectives", [])
-			for i in objs.size():
+		if qs["state"] != "active":
+			done.append(q.get("title", qid))
+			continue
+		var objs: Array = q.get("objectives", [])
+		var next := ""
+		var n_done := 0
+		for i in objs.size():
+			if GameState.objective_done(q, i, qs["progress"]):
+				n_done += 1
+			elif next == "":
 				var cnt := int(objs[i].get("count", 1))
-				var mark := "◆" if GameState.objective_done(q, i, qs["progress"]) else "◇"
-				active += "   %s %s%s\n" % [mark, objs[i].get("text", ""), (" (%d/%d)" % [mini(int(qs["progress"][i]), cnt), cnt]) if cnt > 1 else ""]
-			active += "\n"
-		else:
-			done += "[color=#7a7060]✓ %s[/color]\n" % q.get("title", qid)
-	box.add_child(UIKit.rich(active + ("\n[b]Completed[/b]\n" + done if done != "" else "")))
+				next = objs[i].get("text", "") + ((" (%d/%d)" % [mini(int(qs["progress"][i]), cnt), cnt]) if cnt > 1 else "")
+		var steps := ("  [color=#8a8070]%d of %d done[/color]" % [n_done, objs.size()]) if objs.size() > 1 else ""
+		_row(box, q.get("title", qid), "◇ " + next + steps, q.get("desc", ""))
+	if not done.is_empty():
+		box.add_child(UIKit.label("Done: " + ", ".join(done), 18, UIKit.MUTED))
 
 
 func _calendar(box: VBoxContainer) -> void:
 	var s := GameState.season()
-	var t := "[b][color=#c9a45c]%s[/color][/b], day %d of %d\n[i]%s[/i]\n\n" % [s.get("name", ""), GameState.day_of_season(), int(s.get("days", 6)), s.get("desc", "")]
-	t += "Daylight %02d:%02d to %02d:%02d.  Around %d°C.\n\n" % [int(s.get("dawn", 6)), int(fmod(float(s.get("dawn", 6)), 1.0) * 60), int(s.get("dusk", 19)), int(fmod(float(s.get("dusk", 19)), 1.0) * 60), int(s.get("temperature", 10))]
-	t += "[b]The year[/b]\n"
-	for se in Content.season_list():
-		var cur: bool = se.get("id") == s.get("id")
-		t += "%s %s (%d days): garden x%.1f, firewood %.1f per person a day, raids x%.1f\n" % ["▶" if cur else "  ", se.get("name", ""), int(se.get("days", 6)), float(se.get("garden_mult", 1)), float(se.get("firewood_per_survivor", 0.5)), float(se.get("night_horde_mult", 1))]
+	_row(box, "%s, day %d of %d" % [s.get("name", ""), GameState.day_of_season(), int(s.get("days", 6))],
+		"Daylight %02d:00 to %02d:00  ·  around %d°C" % [int(s.get("dawn", 6)), int(s.get("dusk", 19)), int(s.get("temperature", 10))], s.get("desc", ""))
 	var dw := GameState.days_until_winter()
 	var people := GameState.living_survivors().size()
 	var winter := {}
@@ -61,10 +82,14 @@ func _calendar(box: VBoxContainer) -> void:
 		var food := GameState.stash_total_by_tag("preserved")
 		var wood := GameState.stash_count("firewood")
 		var water := GameState.stash_total_by_category("drink") + int(GameState.bonus("water_per_day")) * wdays
-		t += "\n[b]Winter readiness[/b] %s\n" % ("(winter is here)" if dw == 0 else "(winter in %d days)" % dw)
-		t += _ready_line("Preserved food", food, food_need) + _ready_line("Firewood", wood, wood_need) + _ready_line("Water (incl. well)", water, water_need)
-		t += "[i]Fresh food spoils. Build a smokehouse to preserve it; the garden freezes in winter.[/i]\n"
-	box.add_child(UIKit.rich(t))
+		var t := "[b]Ready for winter?[/b] %s\n" % ("(it's here)" if dw == 0 else "(%d days away)" % dw)
+		t += _ready_line("Preserved food", food, food_need) + _ready_line("Firewood", wood, wood_need) + _ready_line("Water", water, water_need)
+		var rt := UIKit.rich(t)
+		rt.add_theme_font_size_override("normal_font_size", 22)
+		rt.add_theme_font_size_override("bold_font_size", 22)
+		box.add_child(rt)
+		var tip := _row(box, "Winter tip", "Fresh food spoils. Smoke it.", Narrator.line("Fresh food spoils. Build a smokehouse to preserve it. The garden freezes in winter."))
+		tip.custom_minimum_size.y = 56
 
 
 func _ready_line(label: String, have: int, need: int) -> String:
@@ -74,35 +99,28 @@ func _ready_line(label: String, have: int, need: int) -> String:
 
 func _town(box: VBoxContainer) -> void:
 	var rc := GameState.reclaimed_count()
-	var t := "[b]Wrenfield reclaimed: %d of %d districts[/b]\n\n" % [rc.x, rc.y]
+	box.add_child(UIKit.label("Wrenfield reclaimed: %d of %d" % [rc.x, rc.y], 24, UIKit.PAPER, UIKit.heading_font))
 	for a in GameState.districts():
 		var st := GameState.area_state(a["id"])
 		var nests := 0
 		for it in a.get("interactables", []):
 			if it.get("type") == "nest":
 				nests += 1
-		var status := "[color=#90c070]RECLAIMED[/color]" if st["reclaimed"] else ("[color=#e0b060]%d of %d nests burned[/color]" % [st["nests"].size(), nests] if st["visited"] else "[color=#7a7060]unexplored[/color]")
+		var status := "[color=#90c070]Reclaimed[/color]" if st["reclaimed"] else ("[color=#e0b060]%d of %d nests burned[/color]" % [st["nests"].size(), nests] if st["visited"] else "[color=#8a8070]Unexplored[/color]")
 		if not GameState.district_unlocked(a):
-			status = "[color=#5a5048]unknown - explore further first[/color]"
-		t += "[b][color=#c9a45c]%s[/color][/b]  %s\n[i]%s[/i]\n" % [a.get("name", a["id"]), status, a.get("desc", "")]
-		var y := []
-		for k in a.get("yields", {}).keys():
-			y.append("%d %s" % [int(a["yields"][k]), Content.item_name(k)])
-		t += "  When reclaimed, sends each dawn: %s\n\n" % ", ".join(y)
-	box.add_child(UIKit.rich(t))
+			status = "[color=#6a6058]Unknown[/color]"
+		_row(box, a.get("name", a["id"]), status, a.get("desc", ""))
 
 
 func _people(box: VBoxContainer) -> void:
-	var t := "Beds %d  ·  Survivors %d\n\n" % [GameState.beds(), GameState.living_survivors().size()]
+	box.add_child(UIKit.label("Beds %d  ·  Survivors %d" % [GameState.beds(), GameState.living_survivors().size()], 22))
 	for sid in GameState.roster.keys():
 		var r: Dictionary = GameState.roster[sid]
 		var sd := Content.get_entry("survivors", sid)
 		if not r["alive"]:
-			t += "[color=#6a5a50]† %s[/color]\n" % sd.get("name", sid)
+			box.add_child(UIKit.label("† %s" % sd.get("name", sid), 20, Color(0.5, 0.44, 0.4)))
 			continue
-		var who := GameState.survivor_controlled_by(sid)
-		t += "[b]%s[/b]  %s  hp %d  morale %d  job: %s%s\n" % [sd.get("name", sid), sd.get("trait", {}).get("name", ""), int(r["hp"]), int(r.get("morale", 70)), r.get("job", "idle"), ("  [color=#80a0c0](%s)[/color]" % Net.player_name(who)) if who != 0 else ""]
-	box.add_child(UIKit.rich(t))
+		_row(box, sd.get("name", sid), "%s  ·  %s" % [sd.get("trait", {}).get("name", ""), str(r.get("job", "idle")).capitalize()], sd.get("bio", ""))
 
 
 func _stats(box: VBoxContainer) -> void:

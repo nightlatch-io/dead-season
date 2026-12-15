@@ -180,6 +180,8 @@ func _graphics(box: VBoxContainer) -> void:
 	_toggle(box, "Bloom / glow", "glow")
 	_toggle(box, "Depth of field", "dof")
 	_choice(box, "Painterly filter", "painterly", ["Off", "Subtle", "Oil paint"], "brush-stroke post effect")
+	_slider(box, "Ink outlines", "ink", 0.0, 1.0, 0.05)
+	_slider(box, "Colour", "post_saturation", 0.2, 1.2, 0.05, "%.2f", "low = war-diary grey")
 	_slider(box, "Film grain", "film_grain", 0.0, 1.0, 0.05)
 	_slider(box, "Vignette", "vignette", 0.0, 1.0, 0.05)
 	_slider(box, "Foliage and clutter density", "foliage", 0.2, 1.5, 0.1, "%.1fx", "next area")
@@ -206,7 +208,11 @@ func _audio(box: VBoxContainer) -> void:
 	_slider(box, "Music", "vol_music", 0, 1, 0.05)
 	_slider(box, "Effects", "vol_sfx", 0, 1, 0.05)
 	_slider(box, "Interface", "vol_ui", 0, 1, 0.05)
-	box.add_child(UIKit.label("Music: 'Overture of the Dead Season' (title), 'Hearth and Hollow' (homestead guitar), 'Empty Streets', 'The Long Dark'. Placeholder score, procedurally synthesized.", 16, UIKit.MUTED))
+	_slider(box, "Narrator voice", "vol_voice", 0, 1, 0.05)
+	_toggle(box, "Narration", "narration", "reads story, notes and goals aloud")
+	_toggle(box, "Read menu descriptions", "narrate_menus")
+	_toggle(box, "System voice for unrecorded lines", "voice_fallback")
+	_toggle(box, "Subtitles", "subtitles")
 
 
 func _controls(box: VBoxContainer) -> void:
@@ -214,14 +220,15 @@ func _controls(box: VBoxContainer) -> void:
 	_toggle(box, "Aim assist (controller)", "aim_assist")
 	_slider(box, "Stick dead zone", "stick_deadzone", 0.05, 0.5, 0.05)
 	_toggle(box, "Invert zoom", "invert_zoom")
-	var t := "[b]Xbox controller[/b]\nLeft stick move  ·  Right stick aim  ·  RT attack  ·  LT aim down sights\nA interact  ·  B dodge  ·  X reload  ·  Y backpack\nLB / RB switch weapon  ·  L3 run (toggle)  ·  D-pad up/down zoom  ·  D-pad left quick-use  ·  D-pad right flashlight\nMenu pause  ·  View journal\nIn menus: A select, B back, X / Y extra actions, LB / RB tabs\n\n"
-	t += "[b]Keyboard and mouse[/b]\nWASD move  ·  Mouse aim  ·  LMB attack  ·  RMB aim\nE interact  ·  Space dodge  ·  R reload  ·  Tab backpack  ·  1 / 2 or wheel switch weapon\nShift run (hold) or Caps Lock (toggle)  ·  +/- zoom  ·  Q quick-use  ·  F flashlight  ·  J journal  ·  Esc pause\nF5 quicksave  ·  F9 quickload  ·  ` or F1 developer console  ·  F2 content browser  ·  F3 area editor"
+	var t := "[b]Xbox controller[/b]\nLeft stick move  ·  Right stick aim  ·  RT attack  ·  LT aim down sights\nA interact  ·  B dodge  ·  X reload  ·  Y backpack\nLB / RB switch weapon  ·  L3 run (toggle)  ·  R3 skip / replay narration  ·  D-pad up/down zoom  ·  D-pad left quick-use  ·  D-pad right flashlight\nMenu pause  ·  View journal\nIn menus: A select, B back, X / Y extra actions, LB / RB tabs\n\n"
+	t += "[b]Keyboard and mouse[/b]\nWASD move  ·  Mouse aim  ·  LMB attack  ·  RMB aim\nE interact  ·  Space dodge  ·  R reload  ·  Tab backpack  ·  1 / 2 or wheel switch weapon\nShift run (hold) or Caps Lock (toggle)  ·  +/- zoom  ·  Q quick-use  ·  F flashlight  ·  N skip / replay narration  ·  J journal  ·  Esc pause\nF5 quicksave  ·  F9 quickload  ·  ` or F1 developer console  ·  F2 content browser  ·  F3 area editor"
 	box.add_child(UIKit.rich(t))
 
 
 func _gameplay(box: VBoxContainer) -> void:
 	_toggle(box, "Autosave", "autosave", "dawn, arriving home, entering a district")
 	_toggle(box, "Show control hints", "show_hints")
+	_toggle(box, "Photo textures", "photo_textures", "next area")
 	var le := LineEdit.new()
 	le.text = str(Settings.get_val("player_name", ""))
 	le.max_length = 24

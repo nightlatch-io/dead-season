@@ -239,3 +239,11 @@ static func item_line(id: String, count: int) -> String:
 	var it := Content.item(id)
 	var col: String = it.get("color", "#c0b090")
 	return "[color=%s]■[/color]  %s  [color=#c9a45c]×%d[/color]" % [col, it.get("name", id), count]
+
+
+## Read `text` aloud when the control is focused (or hovered) for a moment.
+static func speak_on_focus(c: Control, text: String) -> void:
+	if text == "":
+		return
+	c.focus_entered.connect(func(): Narrator.focus_text(text))
+	c.mouse_entered.connect(func(): Narrator.focus_text(text))

@@ -12,6 +12,15 @@ uniform vec3 shadow_tint = vec3(0.86, 0.93, 1.1);
 uniform vec3 highlight_tint = vec3(1.04, 1.0, 0.93);
 uniform float damage_flash = 0.0;
 uniform float cold = 0.0;
+// muted war-diary look: drained colour, firmer contrast, charcoal ink edges
+uniform float saturation = 0.6;
+uniform float contrast = 1.12;
+uniform float ink = 0.55;
+uniform vec3 paper = vec3(0.92, 0.9, 0.85);
+
+float luma(vec2 uv) {
+	return dot(textureLod(screen_tex, uv, 0.0).rgb, vec3(0.299, 0.587, 0.114));
+}
 
 vec4 region(vec2 uv, vec2 px, ivec2 lo, ivec2 hi) {
 	vec3 sum = vec3(0.0);
@@ -56,8 +65,20 @@ void fragment() {
 	col = mix(col, col * (0.82 + 0.5 * smoothstep(0.0, 1.0, sc)), 0.6 * grade);
 	float l2 = dot(col, vec3(0.299, 0.587, 0.114));
 	col = max(mix(vec3(l2), col, 1.0 + 0.04 * grade), vec3(0.0));
+	// ink: luminance edges drawn as soft charcoal lines
+	if (ink > 0.0) {
+		vec2 e = SCREEN_PIXEL_SIZE * 1.5;
+		float gx = luma(uv + vec2(e.x, 0.0)) - luma(uv - vec2(e.x, 0.0));
+		float gy = luma(uv + vec2(0.0, e.y)) - luma(uv - vec2(0.0, e.y));
+		float edge = smoothstep(0.04, 0.2, length(vec2(gx, gy)));
+		col *= 1.0 - edge * ink * 0.6;
+	}
+	float lm = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(vec3(lm), col, saturation);
+	col = (col - 0.45) * contrast + 0.45;
+	col = max(col, vec3(0.0)) * paper;
 	float g = fract(sin(dot(floor(FRAGCOORD.xy * 0.5) + floor(TIME * 24.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
-	col += (g - 0.5) * 0.06 * grain;
+	col += (g - 0.5) * 0.09 * grain;
 	vec2 vc = uv - 0.5;
 	float vig = 1.0 - smoothstep(0.35, 0.95, length(vc * vec2(1.25, 1.0)));
 	col *= mix(1.0, vig, vignette);

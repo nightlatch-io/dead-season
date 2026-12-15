@@ -1,0 +1,180 @@
+class_name Minimap
+extends Control
+## Round minimap, rotated so "up" is where the camera looks. Shows roads,
+## buildings, the palisade, exits, survivors to rescue, unsearched containers,
+## nearby dead, friends and the current objective (pinned to the rim when far).
+
+var game: Node
+var objective_pos = null      # Vector3 or null
+var meters := 34.0            # radius of the map in world meters
+var _t := 0.0
+
+const BG := Color(0.06, 0.055, 0.05, 0.78)
+const RIM := Color(0.79, 0.64, 0.36, 0.9)
+const ROAD := Color(0.42, 0.4, 0.36, 0.9)
+const BUILDING := Color(0.55, 0.5, 0.42, 0.95)
+const WALL := Color(0.62, 0.46, 0.26, 0.95)
+const ZOMBIE := Color(0.85, 0.22, 0.16)
+const FRIEND := Color(0.55, 0.8, 0.45)
+const LOOT := Color(0.85, 0.72, 0.4)
+const GOAL := Color(1.0, 0.85, 0.35)
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	custom_minimum_size = Vector2(230, 230)
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	queue_redraw()
+
+
+func _to_map(world: Vector3, center: Vector3, rot: float, r: float) -> Vector2:
+	var d := Vector2(world.x - center.x, world.z - center.z).rotated(rot)
+	return size / 2.0 + d * (r / meters)
+
+
+func _draw() -> void:
+	if game == null or game.local_player == null or not is_instance_valid(game.local_player):
+		return
+	var r := minf(size.x, size.y) / 2.0 - 4.0
+	var c := size / 2.0
+	var me: Vector3 = game.local_player.global_position
+	# rotate so camera-forward points up: camera forward on XZ is (-sin(yaw), -cos(yaw))
+	var rot: float = game.cam_yaw()
+	draw_circle(c, r + 3.0, Color(0, 0, 0, 0.5))
+	draw_circle(c, r, BG)
+	var b: AreaBuilder = game.builder
+	if b:
+		for rd in b.roads:
+			var a := _to_map(Vector3(rd[0].x, 0, rd[0].y), me, rot, r)
+			var z := _to_map(Vector3(rd[1].x, 0, rd[1].y), me, rot, r)
+			_clip_line(a, z, ROAD, maxf(2.0, float(rd[2]) * 2.0 * r / meters), c, r)
+		for f in b.footprints:
+			var center3 := Vector3(f[0].x, 0, f[0].y)
+			var hs: Vector2 = f[1] / 2.0
+			var pts := PackedVector2Array()
+			for corner in [Vector2(-hs.x, -hs.y), Vector2(hs.x, -hs.y), Vector2(hs.x, hs.y), Vector2(-hs.x, hs.y)]:
+				var w: Vector2 = corner.rotated(-deg_to_rad(float(f[2])))
+				pts.append(_to_map(center3 + Vector3(w.x, 0, w.y), me, rot, r))
+			if _inside_any(pts, c, r):
+				draw_colored_polygon(_clip_poly(pts, c, r), BUILDING if f[3] != "car" and f[3] != "bus" else BUILDING.darkened(0.35))
+		if b.area.has("palisade") and GameState.max_wall_hp() > 0:
+			var pc: Vector2 = AreaBuilder._v2(b.area["palisade"].get("center", [0, 0]))
+			var pr := float(b.area["palisade"].get("radius", 26))
+			var prev := Vector2.ZERO
+			for i in 49:
+				var a := TAU * i / 48.0
+				var p := _to_map(Vector3(pc.x + cos(a) * pr, 0, pc.y + sin(a) * pr), me, rot, r)
+				if i > 0:
+					_clip_line(prev, p, WALL, 3.0, c, r)
+				prev = p
+		for id in b.interactables:
+			var it = b.interactables[id]
+			if not is_instance_valid(it):
+				continue
+			var p := _to_map(it.global_position, me, rot, r)
+			match it.kind:
+				"travel":
+					_edge_icon(p, c, r, Color(0.9, 0.88, 0.8), "exit")
+				"rescue":
+					if not it.used:
+						_edge_icon(p, c, r, FRIEND, "dot")
+				"container":
+					if not it.used and p.distance_to(c) < r - 3:
+						draw_rect(Rect2(p - Vector2(2.5, 2.5), Vector2(5, 5)), LOOT)
+				"plan_table", "stash", "bed":
+					if p.distance_to(c) < r - 3:
+						draw_circle(p, 3.0, Color(0.75, 0.7, 0.6))
+	# the dead: always nearby, farther in daylight
+	var sight := 26.0 if not GameState.is_night() else 16.0
+	for z in get_tree().get_nodes_in_group("zombies"):
+		if not is_instance_valid(z) or z.get("dead"):
+			continue
+		var dist: float = z.global_position.distance_to(me)
+		if dist > sight:
+			continue
+		var p := _to_map(z.global_position, me, rot, r)
+		if p.distance_to(c) < r - 2:
+			draw_circle(p, 3.2, Color(ZOMBIE, clampf(1.4 - dist / sight, 0.35, 1.0)))
+	for f in get_tree().get_nodes_in_group("followers"):
+		if is_instance_valid(f) and not f.get("dead"):
+			var p := _to_map(f.global_position, me, rot, r)
+			if p.distance_to(c) < r - 2:
+				draw_circle(p, 3.5, FRIEND)
+	for pl in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(pl) and pl != game.local_player:
+			var p := _to_map(pl.global_position, me, rot, r)
+			if p.distance_to(c) < r - 2:
+				draw_circle(p, 4.0, Color(0.5, 0.7, 0.95))
+	# objective
+	if objective_pos is Vector3:
+		var p := _to_map(objective_pos, me, rot, r)
+		var pulse := 1.0 + 0.2 * sin(_t * 5.0)
+		if p.distance_to(c) > r - 8:
+			p = c + (p - c).normalized() * (r - 8)
+		_diamond(p, 6.5 * pulse, GOAL)
+	# player arrow
+	var ad: Vector3 = game.local_player.aim_dir
+	var ang := Vector2(ad.x, ad.z).rotated(rot).angle()
+	var tip := c + Vector2.from_angle(ang) * 9.0
+	var l := c + Vector2.from_angle(ang + 2.5) * 6.5
+	var rr := c + Vector2.from_angle(ang - 2.5) * 6.5
+	draw_colored_polygon(PackedVector2Array([tip, l, c + Vector2.from_angle(ang) * -2.0, rr]), Color(1, 0.97, 0.9))
+	draw_arc(c, r, 0, TAU, 64, RIM, 2.0, true)
+	# north tick
+	var n := c + Vector2(0, -1).rotated(rot) * (r - 1)
+	draw_circle(n, 3.0, RIM)
+
+
+func _diamond(p: Vector2, s: float, col: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0)]), col)
+	draw_polyline(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0), p + Vector2(0, -s)]), Color(0, 0, 0, 0.7), 1.5)
+
+
+func _edge_icon(p: Vector2, c: Vector2, r: float, col: Color, kind: String) -> void:
+	var pinned := p.distance_to(c) > r - 7
+	if pinned:
+		p = c + (p - c).normalized() * (r - 7)
+	if kind == "exit":
+		var d := (p - c).normalized() if p != c else Vector2.UP
+		draw_colored_polygon(PackedVector2Array([p + d * 6, p + d.rotated(2.3) * 5, p + d.rotated(-2.3) * 5]), col)
+	else:
+		draw_circle(p, 4.5, col)
+		draw_arc(p, 4.5, 0, TAU, 16, Color(0, 0, 0, 0.6), 1.2)
+
+
+func _clip_line(a: Vector2, b: Vector2, col: Color, w: float, c: Vector2, r: float) -> void:
+	# clip a segment to the map circle
+	var d := b - a
+	var f := a - c
+	var A := d.dot(d)
+	if A < 0.0001:
+		return
+	var B := 2.0 * f.dot(d)
+	var C := f.dot(f) - r * r
+	var disc := B * B - 4.0 * A * C
+	if disc < 0.0:
+		return
+	var sq := sqrt(disc)
+	var t0 := clampf((-B - sq) / (2.0 * A), 0.0, 1.0)
+	var t1 := clampf((-B + sq) / (2.0 * A), 0.0, 1.0)
+	if t1 <= t0:
+		return
+	draw_line(a + d * t0, a + d * t1, col, w, true)
+
+
+func _inside_any(pts: PackedVector2Array, c: Vector2, r: float) -> bool:
+	for p in pts:
+		if p.distance_to(c) < r:
+			return true
+	return false
+
+
+func _clip_poly(pts: PackedVector2Array, c: Vector2, r: float) -> PackedVector2Array:
+	# pull outside corners onto the rim: good enough for small footprints
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(p if p.distance_to(c) <= r else c + (p - c).normalized() * r)
+	return out

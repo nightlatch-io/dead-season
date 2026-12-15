@@ -47,6 +47,8 @@ var data := {
 	"sdfgi": false,
 	"painterly": 1,              # 0 off, 1 subtle, 2 strong oil-paint filter
 	"film_grain": 0.35,
+	"ink": 0.55,
+	"post_saturation": 0.6,
 	"vignette": 0.45,
 	"dof": true,
 	"foliage": 1.0,              # scatter/grass density multiplier
@@ -64,6 +66,10 @@ var data := {
 	"vol_music": 0.75,
 	"vol_sfx": 0.9,
 	"vol_ui": 0.7,
+	"vol_voice": 1.0,
+	"narration": true,           # read story, notes and menu text aloud
+	"narrate_menus": true,       # also read descriptions when a menu item is focused
+	"voice_fallback": true,      # use the system voice for lines with no recording
 	# controls
 	"vibration": true,
 	"aim_assist": true,
@@ -71,9 +77,11 @@ var data := {
 	"invert_zoom": false,
 	# gameplay
 	"autosave": true,
-	"show_hints": true,
+	"show_hints": false,
+	"photo_textures": true,
 	"subtitles": true,
 	"player_name": "",
+	"settings_version": 2,
 }
 
 var using_pad := false
@@ -125,9 +133,14 @@ func save_settings() -> void:
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) == OK:
+		var old_version := int(cfg.get_value("settings", "settings_version", 1))
 		for k in cfg.get_section_keys("settings"):
 			if data.has(k):
 				data[k] = cfg.get_value("settings", k)
+		if old_version < 2:
+			# v2 (couch overhaul): hints off, closer default camera handled in game
+			data["show_hints"] = false
+		data["settings_version"] = 2
 	_apply_audio()
 
 
@@ -202,7 +215,7 @@ func shadows_enabled() -> bool:
 
 
 func _apply_audio() -> void:
-	for pair in [["Master", "vol_master"], ["Music", "vol_music"], ["SFX", "vol_sfx"], ["UI", "vol_ui"]]:
+	for pair in [["Master", "vol_master"], ["Music", "vol_music"], ["SFX", "vol_sfx"], ["UI", "vol_ui"], ["Voice", "vol_voice"]]:
 		var idx := AudioServer.get_bus_index(pair[0])
 		if idx >= 0:
 			var v := float(data[pair[1]])
@@ -240,11 +253,11 @@ func rumble(weak: float, strong: float, duration: float) -> void:
 
 const PAD_GLYPHS := {"interact": "A", "dodge": "B", "reload": "X", "inventory": "Y", "attack": "RT", "aim": "LT",
 	"weapon_next": "RB", "weapon_prev": "LB", "pause": "Menu", "journal": "View", "sprint": "L3", "flashlight": "D-Pad Right",
-	"quick_use": "D-Pad Left", "zoom_in": "D-Pad Up", "zoom_out": "D-Pad Down", "ui_accept": "A", "ui_cancel": "B",
+	"quick_use": "D-Pad Left", "zoom_in": "D-Pad Up", "zoom_out": "D-Pad Down", "narrate": "R3", "ui_accept": "A", "ui_cancel": "B",
 	"tab_next": "RB", "tab_prev": "LB", "ui_alt": "X", "ui_alt2": "Y"}
 const KEY_GLYPHS := {"interact": "E", "dodge": "Space", "reload": "R", "inventory": "Tab", "attack": "LMB", "aim": "RMB",
 	"weapon_next": "2 / Wheel", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Caps Lock", "flashlight": "F",
-	"quick_use": "Q", "zoom_in": "Wheel Up", "zoom_out": "Wheel Down", "ui_accept": "Enter", "ui_cancel": "Esc",
+	"quick_use": "Q", "zoom_in": "Wheel Up", "zoom_out": "Wheel Down", "narrate": "N", "ui_accept": "Enter", "ui_cancel": "Esc",
 	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y"}
 
 
@@ -318,6 +331,7 @@ func _setup_input() -> void:
 	_ensure("zoom_out"); _add_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT]); _add_pad("zoom_out", JOY_BUTTON_DPAD_DOWN)
 	_ensure("pause"); _add_key("pause", [KEY_ESCAPE, KEY_P]); _add_pad("pause", JOY_BUTTON_START)
 	_ensure("journal"); _add_key("journal", [KEY_J, KEY_M]); _add_pad("journal", JOY_BUTTON_BACK)
+	_ensure("narrate"); _add_key("narrate", [KEY_N]); _add_pad("narrate", JOY_BUTTON_RIGHT_STICK)  # skip / repeat narration
 	_ensure("dev_console"); _add_key("dev_console", [KEY_QUOTELEFT, KEY_F1])
 	_ensure("dev_browser"); _add_key("dev_browser", [KEY_F2])
 	_ensure("dev_editor"); _add_key("dev_editor", [KEY_F3])

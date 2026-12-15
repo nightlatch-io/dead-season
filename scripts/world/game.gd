@@ -15,7 +15,7 @@ var fx_root: Node3D
 var env_ctl: WorldEnv
 var cam_pivot: Node3D
 var camera: Camera3D
-var cam_dist := 27.0
+var cam_dist := 18.0
 var shake_amt := 0.0
 var post: ColorRect
 var hud: HUD
@@ -90,6 +90,8 @@ func _apply_settings() -> void:
 	var mode := int(Settings.get_val("painterly", 1))
 	sm.set_shader_parameter("radius", [0, 2, 4][clampi(mode, 0, 2)])
 	sm.set_shader_parameter("grain", float(Settings.get_val("film_grain", 0.35)))
+	sm.set_shader_parameter("ink", float(Settings.get_val("ink", 0.55)))
+	sm.set_shader_parameter("saturation", float(Settings.get_val("post_saturation", 0.6)))
 	sm.set_shader_parameter("vignette", float(Settings.get_val("vignette", 0.45)))
 	camera.fov = float(Settings.get_val("fov", 34.0))
 
@@ -327,9 +329,9 @@ func _process(delta: float) -> void:
 			z_in = z_out
 			z_out = tmp
 		if z_in:
-			cam_dist = clampf(cam_dist - 3.0, 12.0, 38.0)
+			cam_dist = clampf(cam_dist - 3.0, 9.0, 33.0)
 		if z_out:
-			cam_dist = clampf(cam_dist + 3.0, 12.0, 38.0)
+			cam_dist = clampf(cam_dist + 3.0, 9.0, 33.0)
 	camera.position = camera.position.lerp(Vector3(0, 0, cam_dist), clampf(delta * 5.0, 0, 1))
 	if shake_amt > 0.0 and Settings.get_val("camera_shake", true):
 		camera.h_offset = randf_range(-1, 1) * shake_amt * 0.3
@@ -631,8 +633,9 @@ func on_interact(it: Interactable, player: Player) -> void:
 			GameState.req("rescue_survivor", [sid, area_id])
 			Audio.sfx("pickup", 0)
 			var sd := Content.get_entry("survivors", sid)
-			show_menu(NoteView.new("[b]%s[/b]\n\n%s\n\n\"I thought nobody was left. Lead the way, I'll make for your homestead.\"\n\n[i]%s will be waiting at the homestead. Trait: %s - %s[/i]" % [
-				sd.get("name", sid), sd.get("bio", ""), sd.get("name", sid), sd.get("trait", {}).get("name", ""), sd.get("trait", {}).get("desc", "")]))
+			var tr: Dictionary = sd.get("trait", {})
+			show_menu(NoteView.new("[b]%s[/b]\n%s\n\n[color=#c9a45c]%s[/color]  %s" % [sd.get("name", sid), sd.get("bio", ""), tr.get("name", ""), tr.get("desc", "")],
+				[sd.get("bio", ""), Narrator.line("I thought nobody was left. I'll make for your homestead.")], sid, sd))
 			it.queue_free()
 			builder.interactables.erase(it.id)
 
@@ -1125,7 +1128,7 @@ func show_menu(m: Control) -> void:
 func _on_menu_closed(m: Control) -> void:
 	if open_menu == m:
 		open_menu = null
-	if not ui_blocking():
+	if is_inside_tree() and not ui_blocking():
 		get_tree().paused = false
 
 

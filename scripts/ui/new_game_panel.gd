@@ -25,27 +25,49 @@ func _ready() -> void:
 	var vb := VBoxContainer.new()
 	p.add_child(vb)
 	vb.add_child(UIKit.heading("Who Holds the Homestead?", 38))
-	vb.add_child(UIKit.label("Autumn has come to Wrenfield, and the dead with it. Three of you made it to the old Ashby farm. Choose who you begin as; you can switch to any survivor later at the planning table.", 20))
+	Narrator.say(Narrator.line("Autumn has come to Wrenfield, and the dead with it. Four of you made it to the old Ashby farm. Choose who you begin as. You can switch later at the planning table."), true)
 	cards = HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 16)
+	cards.add_theme_constant_override("separation", 18)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(cards)
 	for s in Content.list("survivors"):
 		if not s.get("starting", false):
 			continue
 		var card := VBoxContainer.new()
-		card.custom_minimum_size = Vector2(400, 0)
-		var sk := ""
-		for k in s.get("skills", {}).keys():
-			sk += "%s %s   " % [k.capitalize(), "◆".repeat(int(s["skills"][k]))]
-		var aff: Dictionary = s.get("affinity", {})
-		var best := aff.keys()
-		best.sort_custom(func(a, b): return float(aff[a]) > float(aff[b]))
-		var r := UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n[i]%s[/i]\n\n[b]%s:[/b] %s\n\nSpeed x%.2f · Health %d · Stamina %d\nBest with %s weapons\nStarts with: %s\n\n[font_size=17]%s[/font_size]" % [
-			s.get("name", ""), s.get("bio", ""), s.get("trait", {}).get("name", ""), s.get("trait", {}).get("desc", ""), float(s.get("speed", 1)), int(s.get("health", 100)),
-			int(s.get("stamina", 100)), " and ".join(best.slice(0, 2)), ", ".join(s.get("weapons", []).map(func(w): return Content.weapon(w).get("name", w))), sk])
-		card.add_child(r)
+		card.custom_minimum_size = Vector2(290, 0)
+		card.add_theme_constant_override("separation", 6)
 		var sid: String = s["id"]
-		card.add_child(UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 380))
+		var tex := Portraits.get_tex(sid, s)
+		if tex:
+			var t := TextureRect.new()
+			t.texture = tex
+			t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			t.custom_minimum_size = Vector2(220, 220)
+			t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			card.add_child(t)
+		var head := "[center][b][color=#c9a45c]%s[/color][/b]\n%s[/center]" % [s.get("name", ""), s.get("trait", {}).get("name", "")]
+		if s.get("recommended", false):
+			head += "[center][color=#90c070]Balanced - good first pick[/color][/center]"
+		var r := UIKit.rich(head)
+		r.add_theme_font_size_override("normal_font_size", 21)
+		r.add_theme_font_size_override("bold_font_size", 26)
+		card.add_child(r)
+		for st in [["Speed", float(s.get("speed", 1)), 0.85, 1.2], ["Toughness", float(s.get("health", 100)), 80.0, 130.0], ["Stamina", float(s.get("stamina", 100)), 80.0, 130.0]]:
+			var row := HBoxContainer.new()
+			var l := UIKit.label(st[0], 18, UIKit.MUTED)
+			l.custom_minimum_size.x = 100
+			l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			row.add_child(l)
+			var bar := UIKit.bar(UIKit.GOLD)
+			bar.custom_minimum_size = Vector2(170, 10)
+			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bar.value = clampf((float(st[1]) - float(st[2])) / (float(st[3]) - float(st[2])), 0.08, 1.0) * 100.0
+			row.add_child(bar)
+			card.add_child(row)
+		var btn := UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 280)
+		UIKit.speak_on_focus(btn, s.get("bio", ""))
+		card.add_child(btn)
 		cards.add_child(card)
 	var coop_row := HBoxContainer.new()
 	var cl := UIKit.label("Co-op", 22)

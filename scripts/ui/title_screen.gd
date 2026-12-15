@@ -62,6 +62,8 @@ func _apply() -> void:
 	var sm: ShaderMaterial = post.material
 	sm.set_shader_parameter("radius", [0, 2, 4][clampi(int(Settings.get_val("painterly", 1)), 0, 2)])
 	sm.set_shader_parameter("grain", float(Settings.get_val("film_grain", 0.35)))
+	sm.set_shader_parameter("ink", float(Settings.get_val("ink", 0.55)))
+	sm.set_shader_parameter("saturation", float(Settings.get_val("post_saturation", 0.6)))
 	sm.set_shader_parameter("vignette", float(Settings.get_val("vignette", 0.45)) + 0.15)
 
 

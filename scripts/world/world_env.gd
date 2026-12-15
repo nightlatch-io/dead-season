@@ -130,10 +130,10 @@ func _process(delta: float) -> void:
 	var elev := lerpf(14.0, 58.0, sin(p * PI)) if day > 0.0 else 38.0
 	var az := lerpf(-70.0, 70.0, p) if day > 0.0 else 150.0
 	var golden := 1.0 - absf(sin(p * PI))
-	var sun_col := Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.55, 0.3), golden * 0.85)
+	var sun_col := Color(1.0, 0.96, 0.9).lerp(Color(1.0, 0.6, 0.38), golden * 0.8)
 	var moon_col := Color(0.45, 0.55, 0.85)
 	sun.light_color = moon_col.lerp(sun_col, day)
-	var energy := lerpf(0.32, 1.55, day)
+	var energy := lerpf(0.32, 1.15, day)
 	var cloud := 1.0
 	match GameState.weather:
 		"overcast": cloud = 0.6

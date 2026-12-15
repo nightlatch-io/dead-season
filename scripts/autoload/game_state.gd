@@ -271,6 +271,7 @@ func _on_hour(h: int) -> void:
 				b["progress"] = 0.0
 				var name: String = building_level_def(id, b["level"]).get("name", id)
 				notify.emit("Construction complete: %s" % name, "build")
+				Narrator.say_tpl("The %s is finished.", name, "buildings")
 				Net.broadcast_event("build_done", {"id": id})
 				if id == "palisade":
 					wall_hp = max_wall_hp()
@@ -431,6 +432,7 @@ func damage_walls(amount: float) -> void:
 	wall_hp = max(0.0, wall_hp - amount)
 	if was > 0.0 and wall_hp <= 0.0:
 		notify.emit("The palisade has been breached!", "danger")
+		Narrator.say("The palisade has been breached!")
 		Net.broadcast_event("breach", {})
 	buildings_changed.emit()
 	mark_dirty()
@@ -633,6 +635,7 @@ func survivor_died(sid: String) -> void:
 	roster[sid]["job"] = "dead"
 	stats["deaths"] += 1
 	notify.emit("%s has fallen." % Content.get_entry("survivors", sid).get("name", sid), "danger")
+	Narrator.say_tpl("%s has fallen.", Content.get_entry("survivors", sid).get("name", sid), "survivors")
 	roster_changed.emit()
 	mark_dirty()
 
@@ -646,8 +649,11 @@ func rescue_survivor(sid: String, area_id: String) -> void:
 	var name: String = Content.get_entry("survivors", sid).get("name", sid)
 	if living_survivors().size() > beds():
 		notify.emit("%s joins the homestead, but there are not enough beds. Morale will suffer." % name, "warn")
+		Narrator.say_tpl("%s joins the homestead.", name, "survivors")
+		Narrator.say("There aren't enough beds. Morale will suffer.")
 	else:
 		notify.emit("%s joins the homestead." % name, "rescue")
+		Narrator.say_tpl("%s joins the homestead.", name, "survivors")
 	event("recruit", {"survivor": sid})
 	mark_dirty()
 
@@ -702,6 +708,7 @@ func destroy_nest(area_id: String, nest_id: String) -> void:
 		return
 	st["nests"].append(nest_id)
 	notify.emit("The nest burns.", "rescue")
+	Narrator.say("The nest burns.")
 	var area := Content.get_entry("areas", area_id)
 	var total := 0
 	for it in area.get("interactables", []):
@@ -710,6 +717,8 @@ func destroy_nest(area_id: String, nest_id: String) -> void:
 	if st["nests"].size() >= total and not st["reclaimed"]:
 		st["reclaimed"] = true
 		notify.emit("%s has been reclaimed! It will now supply the homestead each dawn." % area.get("name", area_id), "victory")
+		Narrator.say_tpl("%s has been reclaimed.", area.get("name", area_id), "areas")
+		Narrator.say("It will send us supplies every morning.")
 		Net.broadcast_event("reclaimed", {"area": area_id})
 		event("reclaim", {"area": area_id})
 	mark_dirty()
@@ -957,6 +966,8 @@ func start_quest(id: String, silent := false) -> void:
 	quests[id] = {"state": "active", "progress": prog}
 	if not silent:
 		notify.emit("New task: %s" % q.get("title", id), "quest")
+		if q.has("desc"):
+			Narrator.say(q["desc"])
 	quest_updated.emit(id, q.get("title", id))
 	_check_stash_quests()
 	_retro_check(id)
@@ -1073,6 +1084,7 @@ func _try_complete(id: String) -> void:
 			return
 	quests[id]["state"] = "done"
 	notify.emit("Task complete: %s" % q.get("title", id), "quest")
+	Narrator.say_tpl("Task complete. %s.", q.get("title", id), "quests")
 	Net.broadcast_event("quest_done", {"id": id})
 	var rw: Dictionary = q.get("rewards", {})
 	for it in rw.get("items", {}).keys():
