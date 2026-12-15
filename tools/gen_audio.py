@@ -485,16 +485,50 @@ def track_night():
 
 # ----------------------------------------------------------------- sfx
 
+def _soft_env(n, attack_s, decay_s, sr=SR):
+    t = np.arange(n) / sr
+    a = np.clip(t / attack_s, 0, 1)
+    a = a * a * (3 - 2 * a)  # smoothstep attack: no click
+    return a * np.exp(-t / decay_s)
+
+
+def _felt(freq, dur, decay_s, sr=SR):
+    """Soft felt-hammer tone: a few gently detuned partials, quick smooth attack."""
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    x = np.zeros(n)
+    for k, g in ((1, 1.0), (2, 0.28), (3, 0.08)):
+        x += g * np.sin(2 * np.pi * freq * k * t * (1 + 0.0007 * k))
+    return x * _soft_env(n, 0.004, decay_s)
+
+
+def ui_sfx():
+    """Quiet, warm interface sounds meant to be heard hundreds of times.
+    Never normalised through the tanh master (that is what made the old tick harsh)."""
+    out = {}
+    # move: a muted wooden tap, low and short
+    n = int(0.09 * SR)
+    noise = np.random.default_rng(5).standard_normal(n)
+    tap = fft_filter(noise, lo=300, hi=1400) * _soft_env(n, 0.002, 0.012)
+    body = _felt(330, 0.09, 0.025)
+    x = 0.5 * tap / (np.max(np.abs(tap)) + 1e-9) + body
+    out["ui_move.wav"] = 0.16 * x / np.max(np.abs(x))
+    # accept: two soft felt notes, a fifth apart, slightly staggered
+    a = _felt(note_hz("D4"), 0.5, 0.16)
+    b = np.concatenate([np.zeros(int(0.045 * SR)), _felt(note_hz("A4"), 0.455, 0.14)])
+    x = a + 0.7 * b
+    out["ui_accept.wav"] = 0.28 * x / np.max(np.abs(x))
+    # back: one lower, darker note
+    x = _felt(note_hz("A3"), 0.35, 0.1)
+    out["ui_back.wav"] = 0.22 * x / np.max(np.abs(x))
+    return out
+
+
 def sfx_all():
     out = {}
     t = lambda d: t_axis(d)
     # UI
-    x = np.sin(2 * np.pi * 880 * t(0.06)) * np.exp(-t(0.06) * 60)
-    out["ui_move.wav"] = master(fft_filter(x, hi=3000), 0.35)
-    x = ks_pluck(note_hz("A3"), 0.7, bright=0.6) + 0.5 * ks_pluck(note_hz("E4"), 0.7, bright=0.5)
-    out["ui_accept.wav"] = master(x, 0.5)
-    x = ks_pluck(note_hz("E3"), 0.5, bright=0.3)
-    out["ui_back.wav"] = master(x, 0.4)
+    out.update(ui_sfx())
     # combat
     n = int(0.35 * SR)
     sweep = rng.standard_normal(n) * np.sin(np.linspace(0, np.pi, n)) ** 2
@@ -574,6 +608,10 @@ def main():
         if which and name not in which and "music" not in which:
             continue
         write_wav(name, fn())
+    if "ui" in which:
+        for name, x in ui_sfx().items():
+            write_wav(name, x)
+        return
     if not which or "sfx" in which:
         for name, x in sfx_all().items():
             write_wav(name, x)

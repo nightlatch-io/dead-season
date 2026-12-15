@@ -104,7 +104,15 @@ func sfx(name: String, volume_db := 0.0, pitch_jitter := 0.06) -> void:
 			return
 
 
+var _ui_last := {}
+
+
 func ui(name: String) -> void:
+	# Rate-limit so holding a stick through a list doesn't machine-gun clicks.
+	var now := Time.get_ticks_msec()
+	if now - int(_ui_last.get(name, -1000)) < 70:
+		return
+	_ui_last[name] = now
 	var stream := _load_stream(name)
 	if stream == null:
 		return

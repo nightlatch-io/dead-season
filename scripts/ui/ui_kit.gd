@@ -238,4 +238,4 @@ static func clear(n: Node) -> void:
 static func item_line(id: String, count: int) -> String:
 	var it := Content.item(id)
 	var col: String = it.get("color", "#c0b090")
-	return "[color=%s]■[/color] %s  x%d" % [col, it.get("name", id), count]
+	return "[color=%s]■[/color]  %s  [color=#c9a45c]×%d[/color]" % [col, it.get("name", id), count]

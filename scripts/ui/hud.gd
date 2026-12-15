@@ -22,6 +22,7 @@ var progress_lbl: Label
 var fade_rect: ColorRect
 var area_box: VBoxContainer
 var report_panel: PanelContainer
+var _loot_card: PanelContainer
 var _banner_t := 0.0
 var _refresh_t := 0.0
 
@@ -329,20 +330,43 @@ func progress(frac: float, text: String) -> void:
 
 
 func loot_popup(lines: Array, left: Dictionary) -> void:
-	var p := UIKit.panel()
+	# One clean card above the prompt: big, high-contrast rows, never wrapped.
+	if _loot_card and is_instance_valid(_loot_card):
+		_loot_card.queue_free()
+	var p := UIKit.panel(Vector2(440, 0))
+	_loot_card = p
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	p.position = Vector2(470, -120)
+	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_left = -220
+	p.offset_right = 220
+	p.offset_bottom = -250
+	var st: StyleBoxFlat = p.get_theme_stylebox("panel").duplicate()
+	st.bg_color = Color(0.05, 0.04, 0.03, 0.97)
+	st.border_color = UIKit.GOLD
+	p.add_theme_stylebox_override("panel", st)
 	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
 	p.add_child(vb)
-	vb.add_child(UIKit.label("Found", 22, UIKit.GOLD, UIKit.heading_font))
-	vb.add_child(UIKit.rich("\n".join(lines)))
+	for l in lines:
+		var row := UIKit.rich(l)
+		row.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.custom_minimum_size = Vector2(400, 0)
+		row.add_theme_font_size_override("normal_font_size", 28)
+		row.add_theme_color_override("default_color", Color(1, 0.95, 0.85))
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(row)
 	if not left.is_empty():
-		vb.add_child(UIKit.label("Your pack is full; some was left behind.", 16, Color(0.9, 0.6, 0.4)))
+		var full := UIKit.label("Pack full", 22, Color(1, 0.6, 0.4))
+		full.autowrap_mode = TextServer.AUTOWRAP_OFF
+		vb.add_child(full)
 	root.add_child(p)
+	p.modulate.a = 0.0
 	var tw := p.create_tween()
+	tw.tween_property(p, "modulate:a", 1.0, 0.15)
 	tw.tween_interval(3.5)
-	tw.tween_property(p, "modulate:a", 0.0, 0.8)
+	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
 
 
