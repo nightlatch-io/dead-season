@@ -1,0 +1,76 @@
+extends Node
+## `godot -- --dev-shots=/out/dir` renders a set of screenshots for review.
+
+var out := "user://shots"
+
+
+func shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out.path_join(name + ".png"))
+	print("shot ", name)
+
+
+func wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func run(dir: String) -> void:
+	out = dir
+	DirAccess.make_dir_recursive_absolute(out)
+	var main := get_tree().get_first_node_in_group("main")
+	await wait(6.0)
+	await shot("01_title")
+	main.new_game("tobias")
+	await wait(1.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	DevConsole.commands["build"]["cb"].call(["palisade", "2"])
+	DevConsole.commands["build"]["cb"].call(["watchtower", "2"])
+	DevConsole.commands["build"]["cb"].call(["garden", "2"])
+	DevConsole.commands["build"]["cb"].call(["smokehouse", "1"])
+	DevConsole.commands["build"]["cb"].call(["workshop", "1"])
+	GameState.set_time(1, 10.0 * 60)
+	GameState.set_weather("clear")
+	await wait(5.0)
+	await shot("02_homestead_day")
+	GameState.set_time(1, 18.3 * 60)
+	await wait(5.0)
+	await shot("03_homestead_dusk")
+	game.travel_to("outskirts")
+	await wait(4.0)
+	GameState.set_time(GameState.day, 11.0 * 60)
+	await wait(4.0)
+	await shot("04_outskirts")
+	game.travel_to("market")
+	await wait(2.0)
+	GameState.set_time(GameState.day, 21.5 * 60)
+	GameState.set_weather("rain")
+	game.local_player.light_on = true
+	await wait(6.0)
+	await shot("05_market_night_rain")
+	game.load_area("chapel", Vector2.INF)
+	GameState.set_time(GameState.day, 16.0 * 60)
+	GameState.set_weather("fog")
+	await wait(5.0)
+	await shot("06_chapel_fog")
+	DevConsole.commands["season"]["cb"].call(["winter"])
+	GameState.set_time(GameState.day, 12.0 * 60)
+	GameState.set_weather("snow")
+	game.load_area("homestead", Vector2.INF)
+	await wait(10.0)
+	await shot("07_homestead_winter")
+	game.show_menu(HomesteadMenu.new())
+	await wait(1.0)
+	await shot("08_planning_table")
+	game.close_menus_for_test()
+	game.show_menu(JournalMenu.new())
+	game.open_menu.tabs.current_tab = 1
+	await wait(1.0)
+	await shot("09_journal_seasons")
+	game.close_menus_for_test()
+	game.open_pause()
+	await wait(0.5)
+	game.open_menu.add_child(OptionsPanel.new())
+	await wait(1.0)
+	await shot("10_options")
+	get_tree().quit()

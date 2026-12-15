@@ -1,0 +1,550 @@
+class_name AreaBuilder
+## Turns an area definition (data/areas/*.json or a mod) into a scene:
+## ground, roads, structures, scattered nature, loot, nests, survivors to
+## rescue, homestead plots and the palisade. Deterministic per area seed so
+## every co-op peer builds the same world.
+
+var area: Dictionary
+var root: Node3D
+var nav: NavigationRegion3D
+var interactables: Dictionary = {}
+var plots: Dictionary = {}
+var palisade: Node3D
+var heat: Array = []          # [Vector3, radius]
+var nests: Dictionary = {}
+var avoid_points: Array = []  # [Vector2, radius]
+var roads: Array = []         # [from, to, half_width]
+var leaf := 1.0
+var foliage := 1.0
+
+
+func build(def: Dictionary) -> Node3D:
+	area = def
+	root = Node3D.new()
+	root.name = "Area"
+	leaf = float(GameState.season().get("leaf_density", 1.0))
+	foliage = float(Settings.get_val("foliage", 1.0))
+	nav = NavigationRegion3D.new()
+	nav.name = "Nav"
+	var nm := NavigationMesh.new()
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nm.geometry_collision_mask = 1
+	nm.cell_size = 0.3
+	nm.cell_height = 0.25
+	nm.agent_radius = 0.6
+	nm.agent_height = 1.75
+	nm.agent_max_climb = 0.25
+	nm.region_min_size = 4.0
+	nav.navigation_mesh = nm
+	root.add_child(nav)
+	var sz: Array = def.get("size", [100, 100])
+	var size := Vector2(float(sz[0]), float(sz[1]))
+	_ground(size, def.get("ground", "farmland"))
+	for p in def.get("props", []):
+		if p.get("type") == "road":
+			roads.append([_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)) / 2.0])
+	for p in def.get("props", []):
+		_prop(p)
+	for it in def.get("interactables", []):
+		avoid_points.append([_v2(it.get("pos", [0, 0])), 2.5])
+		_interactable(it)
+	for pl in def.get("plots", []):
+		avoid_points.append([_v2(pl["pos"]), 7.0])
+		_plot(pl)
+	if def.has("palisade"):
+		build_palisade()
+	avoid_points.append([_v2(def.get("player_spawn", [0, 0])), 4.0])
+	for s in def.get("scatter", []):
+		_scatter(s, size)
+	_bounds(size)
+	return root
+
+
+static func _v2(a) -> Vector2:
+	return Vector2(float(a[0]), float(a[1]))
+
+
+static func _v3(a, y := 0.0) -> Vector3:
+	return Vector3(float(a[0]), y, float(a[1]))
+
+
+func _ground(size: Vector2, palette: String) -> void:
+	var pm := PlaneMesh.new()
+	pm.size = size + Vector2(120, 120)
+	pm.subdivide_width = 8
+	pm.subdivide_depth = 8
+	var g := MeshInstance3D.new()
+	g.mesh = pm
+	g.material_override = Mats.ground(palette)
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(g)
+	var b := StaticBody3D.new()
+	b.collision_layer = 1
+	var c := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(size.x + 4, 1.0, size.y + 4)
+	c.shape = bs
+	c.position.y = -0.5
+	b.add_child(c)
+	nav.add_child(b)
+
+
+func _bounds(size: Vector2) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = 1
+	root.add_child(b)  # not part of the nav bake
+	for s in [[Vector3(0, 2, -size.y / 2 - 0.5), Vector3(size.x + 2, 4, 1)], [Vector3(0, 2, size.y / 2 + 0.5), Vector3(size.x + 2, 4, 1)],
+			[Vector3(-size.x / 2 - 0.5, 2, 0), Vector3(1, 4, size.y + 2)], [Vector3(size.x / 2 + 0.5, 2, 0), Vector3(1, 4, size.y + 2)]]:
+		Props.col_box(b, s[1], s[0])
+	# dark forest wall beyond the edges
+	var r := Props.rng_for(int(area.get("seed", 1)) + 99)
+	var per := int((size.x + size.y) * 2 / 5.0)
+	for i in per:
+		var t := float(i) / per
+		var p := _perimeter_point(size, t) * 1.0
+		var outward := p.normalized()
+		p += outward * r.randf_range(2, 14)
+		var tr := Props.pine(r) if r.randf() < 0.6 else Props.tree(r, leaf)
+		tr.position = Vector3(p.x, 0, p.y)
+		tr.rotation.y = r.randf() * TAU
+		root.add_child(tr)
+
+
+static func _perimeter_point(size: Vector2, t: float) -> Vector2:
+	var perim := 2 * (size.x + size.y)
+	var d := t * perim
+	var hx := size.x / 2
+	var hz := size.y / 2
+	if d < size.x:
+		return Vector2(-hx + d, -hz)
+	d -= size.x
+	if d < size.y:
+		return Vector2(hx, -hz + d)
+	d -= size.y
+	if d < size.x:
+		return Vector2(hx - d, hz)
+	d -= size.x
+	return Vector2(-hx, hz - d)
+
+
+func _place(n: Node3D, p: Dictionary, parent: Node3D = null) -> void:
+	n.position = _v3(p.get("pos", [0, 0]))
+	n.rotation_degrees.y = float(p.get("rot", 0))
+	(parent if parent else nav).add_child(n)
+
+
+func _prop(p: Dictionary) -> void:
+	var t: String = p.get("type", "")
+	if p.has("scene") and ResourceLoader.exists(p["scene"]):
+		var inst: Node3D = load(p["scene"]).instantiate()
+		_place(inst, p)
+		return
+	var big := 0.0
+	match t:
+		"road":
+			var rd := Props.road(_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)), p.get("style", "asphalt"))
+			root.add_child(rd)
+			return
+		"plaza":
+			var pz := Props.plaza(p)
+			_place(pz, p, root)
+			return
+		"house":
+			_place(Props.house(p), p); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.75
+		"shop":
+			_place(Props.shop(p), p); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.75
+		"barn":
+			_place(Props.barn(p), p); big = 10
+		"church":
+			_place(Props.church(p), p); big = 16
+		"gas_station":
+			_place(Props.gas_station(p), p); big = 12
+		"bandstand":
+			_place(Props.bandstand(p), p); big = 6
+		"car":
+			_place(Props.car(p), p); big = 3.5
+		"bus":
+			_place(Props.bus(p), p); big = 7
+		"barricade":
+			_place(Props.barricade(p), p); big = 8
+		"fence":
+			nav.add_child(Props.fence(_v2(p["from"]), _v2(p["to"])))
+			return
+		"wall":
+			nav.add_child(Props.fence(_v2(p["from"]), _v2(p["to"]), true))
+			return
+		"lamp":
+			_place(Props.lamp(p, Settings.shadows_enabled() and int(Settings.get_val("shadows", 3)) >= 3), p); big = 1.5
+		"fire_barrel":
+			_place(Props.fire_barrel(p, float(Settings.get_val("particles", 1.0))), p); big = 2
+			heat.append([_v3(p["pos"]), 4.5])
+		"graves":
+			_place(Props.graves(p), p); big = 6
+		"scarecrow":
+			_place(Props.scarecrow(p), p, root); big = 1.5
+		"hay":
+			_place(Props.hay(p), p); big = 1.5
+		"crops":
+			_place(Props.crops(p, foliage), p, root); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.6
+		"bodies":
+			_place(Props.bodies(p), p, root); big = 4
+		"sign":
+			_place(Props.sign_post(p), p, root); big = 1.5
+		"tree", "pine", "rock", "bush", "dead_tree":
+			var r := Props.rng_for(int(float(p.get("pos", [0, 0])[0]) * 97 + float(p.get("pos", [0, 0])[1]) * 13))
+			var n: Node3D
+			match t:
+				"pine": n = Props.pine(r)
+				"rock": n = Props.rock(r)
+				"bush": n = Props.bush(r, leaf)
+				_: n = Props.tree(r, 0.0 if t == "dead_tree" else leaf, t)
+			if t != "bush" and t != "rock":
+				Props.col_cyl(Props.body(n), 0.35, 3.0, Vector3(0, 1.5, 0))
+			_place(n, p); big = 1.0
+		_:
+			push_warning("Unknown prop type: " + t)
+			return
+	if p.has("pos"):
+		avoid_points.append([_v2(p["pos"]), big + 2.0])
+
+
+func _interactable(d: Dictionary) -> void:
+	var it := Interactable.new()
+	it.setup(d)
+	it.position = _v3(d.get("pos", [0, 0]))
+	var t: String = d.get("type", "")
+	match t:
+		"container":
+			if d.get("kind", "crate") != "car":
+				var vis := Props.container(d.get("kind", "crate"))
+				vis.rotation.y = hash(it.id) % 360
+				it.add_child(vis)
+			else:
+				it.radius = 3.2
+		"plan_table":
+			Props.box(it, Vector3(1.6, 0.08, 1.0), Vector3(0, 0.95, 0), Mats.wood())
+			for x in [-0.7, 0.7]:
+				for z in [-0.4, 0.4]:
+					Props.box(it, Vector3(0.08, 0.95, 0.08), Vector3(x, 0.47, z), Mats.wood())
+			Props.box(it, Vector3(1.3, 0.01, 0.8), Vector3(0, 1.0, 0), Mats.painted("map", Color(0.7, 0.62, 0.45), Color(0.45, 0.35, 0.25), {"grime": 0.5, "noise_scale": 2.0}))
+			var cl := OmniLight3D.new()
+			cl.light_color = Color(1.0, 0.7, 0.4)
+			cl.light_energy = 1.0
+			cl.omni_range = 4
+			cl.position = Vector3(0.5, 1.3, 0)
+			cl.add_to_group("flicker")
+			it.add_child(cl)
+			Props.cyl(it, 0.05, 0.05, 0.2, Vector3(0.5, 1.1, 0.2), Mats.glow(Color(1, 0.8, 0.4), 2.0))
+		"stash":
+			Props.box(it, Vector3(1.4, 0.8, 0.8), Vector3(0, 0.4, 0), Mats.wood(Color(0.32, 0.22, 0.14)))
+			Props.box(it, Vector3(1.45, 0.2, 0.85), Vector3(0, 0.88, 0), Mats.metal(Color(0.3, 0.25, 0.18)))
+			for i in 3:
+				Props.box(it, Vector3(0.6, 0.6, 0.6), Vector3(1.4 + i * 0.1, 0.3 + i * 0.6, 0.3 - i * 0.2), Mats.wood(Color(0.4, 0.3, 0.18)), Vector3(0, i * 20, 0))
+		"bed":
+			Props.box(it, Vector3(1.0, 0.45, 2.1), Vector3(0, 0.22, 0), Mats.wood())
+			Props.box(it, Vector3(0.95, 0.15, 2.0), Vector3(0, 0.5, 0), Mats.cloth(Color(0.45, 0.4, 0.32)))
+			Props.box(it, Vector3(0.7, 0.12, 0.4), Vector3(0, 0.62, -0.75), Mats.cloth(Color(0.7, 0.66, 0.56)))
+			it.radius = 2.0
+		"travel":
+			var sp := Props.sign_post({"text": d.get("label", "Road")})
+			it.add_child(sp)
+			Props.box(it, Vector3(1.2, 0.8, 2.0), Vector3(1.6, 0.6, 0), Mats.old_wood())
+			Props.cyl(it, 0.45, 0.45, 0.1, Vector3(1.0, 0.45, 0.8), Mats.old_wood(), Vector3(0, 0, 90), 10)
+			Props.cyl(it, 0.45, 0.45, 0.1, Vector3(1.0, 0.45, -0.8), Mats.old_wood(), Vector3(0, 0, 90), 10)
+			var lamp := OmniLight3D.new()
+			lamp.light_color = Color(1, 0.65, 0.35)
+			lamp.light_energy = 1.5
+			lamp.omni_range = 6
+			lamp.position = Vector3(0, 2.6, 0)
+			lamp.add_to_group("flicker")
+			it.add_child(lamp)
+			it.radius = 3.0
+		"note":
+			Props.cyl(it, 0.06, 0.07, 1.3, Vector3(0, 0.65, 0), Mats.old_wood())
+			Props.box(it, Vector3(0.45, 0.55, 0.02), Vector3(0, 1.2, 0.08), Mats.painted("paper", Color(0.8, 0.75, 0.62), Color(0.55, 0.48, 0.38), {"grime": 0.6, "snow_cover": 0.0}), Vector3(0, 0, 5))
+		"rescue":
+			it.radius = 2.8
+			var rig := HumanoidRig.new()
+			it.add_child(rig)
+			var sd := Content.get_entry("survivors", d.get("survivor", ""))
+			rig.build(sd.get("colors", {}), false, 1.0, hash(d.get("survivor", "")))
+			it.set_meta("rig", rig)
+			var hl := Props.label3d(it, "HELP", Vector3(0, 2.5, 0), 48, Color(0.95, 0.85, 0.6))
+			hl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		"nest":
+			var n := Props.nest()
+			it.add_child(n)
+			it.remove_from_group("interactable")
+			var body := StaticBody3D.new()
+			body.name = "nest_" + str(d.get("id", "nest"))
+			body.collision_layer = 4
+			body.collision_mask = 0
+			body.add_to_group("damageable")
+			body.add_to_group("nests")
+			body.set_meta("nest_id", d.get("id", "nest"))
+			body.set_meta("hp", float(d.get("hp", 400)))
+			body.set_meta("max_hp", float(d.get("hp", 400)))
+			var cs := CollisionShape3D.new()
+			var sh := CylinderShape3D.new()
+			sh.radius = 2.0
+			sh.height = 1.8
+			cs.shape = sh
+			cs.position.y = 0.9
+			body.add_child(cs)
+			it.add_child(body)
+			nests[d.get("id", "nest")] = it
+	if t in ["container", "stash"]:
+		nav.add_child(it)
+	else:
+		root.add_child(it)
+	interactables[it.id] = it
+
+
+func _plot(pl: Dictionary) -> void:
+	var holder := Node3D.new()
+	holder.name = "Plot_" + pl["building"]
+	holder.position = _v3(pl["pos"])
+	holder.rotation_degrees.y = float(pl.get("rot", 0))
+	nav.add_child(holder)
+	plots[pl["building"]] = holder
+	refresh_plot(pl["building"])
+
+
+func refresh_plot(id: String) -> void:
+	if not plots.has(id):
+		return
+	var holder: Node3D = plots[id]
+	for c in holder.get_children():
+		c.queue_free()
+	var b: Dictionary = GameState.buildings.get(id, {"level": 0, "target": 0})
+	var vis := Props.homestead_building(id, int(b["level"]), int(b["target"]) > int(b["level"]))
+	holder.add_child(vis)
+	if id == "farmhouse":
+		heat.append([holder.position, 9.0])
+
+
+func build_palisade() -> void:
+	if palisade and is_instance_valid(palisade):
+		palisade.queue_free()
+	palisade = Node3D.new()
+	palisade.name = "Palisade"
+	root.add_child(palisade)  # outside Nav: the dead path straight at it and must break through
+	var cfg: Dictionary = area["palisade"]
+	var lvl := GameState.building_level("palisade")
+	if lvl <= 0:
+		return
+	var c := _v3(cfg.get("center", [0, 0]))
+	var rad := float(cfg.get("radius", 26))
+	var gate_a := deg_to_rad(float(cfg.get("gate_angle", 90)))
+	var gate_w := float(cfg.get("gate_width", 7))
+	var gate_half := gate_w / 2.0 / rad
+	var breached := GameState.wall_hp <= 0.0
+	var spacing := 0.55
+	var count := int(TAU * rad / spacing)
+	var post := CylinderMesh.new()
+	post.top_radius = 0.24
+	post.bottom_radius = 0.28
+	post.height = 3.4 + lvl * 0.3
+	post.radial_segments = 6
+	post.rings = 1
+	var tip := CylinderMesh.new()
+	tip.top_radius = 0.0
+	tip.bottom_radius = 0.24
+	tip.height = 0.6
+	tip.radial_segments = 6
+	tip.rings = 1
+	var xs: Array[Transform3D] = []
+	var tips: Array[Transform3D] = []
+	var r := Props.rng_for(77)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.add_to_group("palisade")
+	palisade.add_child(body)
+	var seg_len := 12
+	var seg_pts: Array = []
+	for i in count:
+		var a := TAU * i / count
+		var da := absf(wrapf(a - gate_a, -PI, PI))
+		if da < gate_half:
+			continue
+		var p := c + Vector3(cos(a), 0, sin(a)) * rad
+		var h := post.height * r.randf_range(0.9, 1.08)
+		var fallen := breached and r.randf() < 0.18
+		var basis := Basis(Vector3.UP, r.randf() * TAU)
+		if fallen:
+			basis = Basis(Vector3(-sin(a), 0, cos(a)), deg_to_rad(r.randf_range(50, 85))) * basis
+		xs.append(Transform3D(basis.scaled(Vector3(1, h / post.height, 1)), p + Vector3(0, h / 2 if not fallen else 0.5, 0)))
+		if not fallen:
+			tips.append(Transform3D(basis, p + Vector3(0, h + 0.3, 0)))
+		seg_pts.append(p)
+		if seg_pts.size() >= seg_len:
+			_seg_collider(body, seg_pts, breached)
+			seg_pts = [p]
+	if seg_pts.size() > 1:
+		_seg_collider(body, seg_pts, breached)
+	_multimesh(palisade, post, xs, Mats.wood(Color(0.34, 0.25, 0.16)))
+	_multimesh(palisade, tip, tips, Mats.wood(Color(0.42, 0.32, 0.2)))
+	# braces and iron plates on higher levels
+	if lvl >= 2:
+		var plate := BoxMesh.new()
+		plate.size = Vector3(1.6, 1.2, 0.08) if lvl >= 3 else Vector3(2.0, 0.18, 0.12)
+		var pxs: Array[Transform3D] = []
+		var n2 := int(TAU * rad / 2.2)
+		for i in n2:
+			var a := TAU * i / n2
+			if absf(wrapf(a - gate_a, -PI, PI)) < gate_half + 0.04:
+				continue
+			var p := c + Vector3(cos(a), 0, sin(a)) * (rad + 0.32)
+			var b := Basis(Vector3.UP, -a + PI / 2)
+			if lvl < 3:
+				b = b * Basis(Vector3(0, 0, 1), deg_to_rad(25 if i % 2 == 0 else -25))
+			pxs.append(Transform3D(b, p + Vector3(0, 1.4 if lvl >= 3 else 1.6, 0)))
+		_multimesh(palisade, plate, pxs, Mats.metal(Color(0.3, 0.28, 0.25)) if lvl >= 3 else Mats.wood(Color(0.4, 0.3, 0.2)))
+	# gate
+	var gate := StaticBody3D.new()
+	gate.name = "Gate"
+	gate.collision_layer = 1
+	gate.add_to_group("palisade")
+	gate.add_to_group("gate")
+	palisade.add_child(gate)
+	var gp := c + Vector3(cos(gate_a), 0, sin(gate_a)) * rad
+	gate.position = gp
+	gate.rotation.y = -gate_a + PI / 2
+	for side in [-1, 1]:
+		var door := Node3D.new()
+		door.name = "Door%d" % side
+		door.position = Vector3(side * gate_w / 2, 0, 0)
+		gate.add_child(door)
+		Props.box(door, Vector3(gate_w / 2 - 0.1, 3.2, 0.25), Vector3(-side * (gate_w / 4), 1.6, 0), Mats.wood(Color(0.3, 0.22, 0.14)))
+		Props.box(door, Vector3(gate_w / 2 - 0.1, 0.25, 0.3), Vector3(-side * (gate_w / 4), 2.4, 0.05), Mats.metal(Color(0.2, 0.18, 0.16)))
+		Props.box(door, Vector3(gate_w / 2 - 0.1, 0.25, 0.3), Vector3(-side * (gate_w / 4), 0.8, 0.05), Mats.metal(Color(0.2, 0.18, 0.16)))
+	var gc := CollisionShape3D.new()
+	var gs := BoxShape3D.new()
+	gs.size = Vector3(gate_w, 3.2, 0.5)
+	gc.shape = gs
+	gc.position.y = 1.6
+	gc.name = "Shape"
+	gate.add_child(gc)
+	for side in [-1, 1]:
+		var tower := Node3D.new()
+		tower.position = gp + Vector3(cos(gate_a + PI / 2), 0, sin(gate_a + PI / 2)) * side * (gate_w / 2 + 0.6)
+		palisade.add_child(tower)
+		Props.cyl(tower, 0.4, 0.45, 4.6, Vector3(0, 2.3, 0), Mats.wood(Color(0.3, 0.22, 0.14)))
+		var torch := OmniLight3D.new()
+		torch.light_color = Color(1.0, 0.55, 0.25)
+		torch.light_energy = 1.8
+		torch.omni_range = 9
+		torch.position = Vector3(0, 4.9, 0)
+		torch.add_to_group("night_light")
+		torch.add_to_group("flicker")
+		tower.add_child(torch)
+		tower.add_child(Props.fire_particles(Vector3(0, 4.7, 0), 0.15, 0.4))
+
+
+func _seg_collider(body: StaticBody3D, pts: Array, breached: bool) -> void:
+	if breached:
+		return
+	var a: Vector3 = pts[0]
+	var b: Vector3 = pts[pts.size() - 1]
+	var mid := (a + b) / 2
+	var d := b - a
+	var cs := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = Vector3(0.7, 3.6, d.length() + 0.6)
+	cs.shape = s
+	cs.position = mid + Vector3(0, 1.8, 0)
+	cs.rotation.y = atan2(d.x, d.z)
+	body.add_child(cs)
+
+
+static func _multimesh(parent: Node3D, mesh: Mesh, xs: Array[Transform3D], mat: Material) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xs.size()
+	for i in xs.size():
+		mm.set_instance_transform(i, xs[i])
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = mat
+	parent.add_child(inst)
+
+
+func _blocked(p: Vector2, extra := 0.0, check_road := true) -> bool:
+	for a in avoid_points:
+		if p.distance_to(a[0]) < float(a[1]) + extra:
+			return true
+	if check_road:
+		for r in roads:
+			if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < float(r[2]) + 1.5 + extra:
+				return true
+	if area.has("palisade"):
+		var c := _v2(area["palisade"].get("center", [0, 0]))
+		var rad := float(area["palisade"].get("radius", 26))
+		if absf(p.distance_to(c) - rad) < 3.0 + extra:
+			return true
+	return false
+
+
+func _scatter(s: Dictionary, size: Vector2) -> void:
+	var t: String = s.get("type", "tree")
+	var r := Props.rng_for(int(area.get("seed", 1)) * 31 + hash(t))
+	if t == "grass":
+		var avoid := func(p: Vector2) -> bool:
+			for rd in roads:
+				if Geometry2D.get_closest_point_to_segment(p, rd[0], rd[1]).distance_to(p) < float(rd[2]) + 0.3:
+					return true
+			for a in avoid_points:
+				if float(a[1]) > 4.0 and p.distance_to(a[0]) < float(a[1]) * 0.7:
+					return true
+			return false
+		var g := Props.grass_field(size, float(s.get("density", 1.0)) * foliage * 0.8, avoid, int(area.get("seed", 1)))
+		root.add_child(g)
+		return
+	var count := int(s.get("count", 10))
+	if t in ["bush", "debris"]:
+		count = int(count * foliage)
+	var placed := 0
+	var tries := 0
+	while placed < count and tries < count * 12:
+		tries += 1
+		var p: Vector2
+		if s.has("rect"):
+			var rc: Array = s["rect"]
+			p = Vector2(r.randf_range(float(rc[0]), float(rc[2])), r.randf_range(float(rc[1]), float(rc[3])))
+		else:
+			var a := r.randf() * TAU
+			var rr := sqrt(r.randf_range(pow(float(s.get("min_r", 0)), 2), pow(float(s.get("max_r", 50)), 2)))
+			p = Vector2(cos(a), sin(a)) * rr
+		var check_road: bool = s.get("avoid_road", true) or t in ["tree", "pine", "orchard", "rock", "dead_tree"]
+		if _blocked(p, 0.0, check_road and t != "debris"):
+			continue
+		var n: Node3D
+		var col_r := 0.0
+		match t:
+			"tree", "orchard", "dead_tree":
+				n = Props.tree(r, 0.0 if t == "dead_tree" else leaf, t)
+				col_r = 0.35
+			"pine":
+				n = Props.pine(r)
+				col_r = 0.4
+			"rock":
+				n = Props.rock(r)
+			"bush":
+				n = Props.bush(r, leaf)
+			"debris":
+				n = Props.debris(r)
+			_:
+				continue
+		n.position = Vector3(p.x, 0, p.y)
+		n.rotation.y = r.randf() * TAU
+		var inside: bool = absf(p.x) < size.x / 2 and absf(p.y) < size.y / 2
+		if col_r > 0.0 and inside:
+			var b := Props.body(n)
+			Props.col_cyl(b, col_r, 3.0, Vector3(0, 1.5, 0))
+			nav.add_child(n)
+		else:
+			root.add_child(n)
+		if t in ["tree", "pine", "rock", "orchard"]:
+			avoid_points.append([p, 1.5])
+		placed += 1

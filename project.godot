@@ -1,0 +1,79 @@
+; Engine configuration file.
+; Dead Season - Godot 4.8
+
+config_version=5
+
+[application]
+
+config/name="Dead Season"
+config/description="Hold the homestead. Survive the seasons. Take back Wrenfield."
+config/version="0.1.0"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.03, 0.025, 0.02, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+Content="*res://scripts/autoload/content.gd"
+Settings="*res://scripts/autoload/settings.gd"
+Audio="*res://scripts/autoload/audio.gd"
+GameState="*res://scripts/autoload/game_state.gd"
+SaveSystem="*res://scripts/autoload/save_system.gd"
+Net="*res://scripts/autoload/net.gd"
+DevConsole="*res://scripts/dev/dev_console.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[gui]
+
+common/drop_mouse_on_gui_input_disabled=true
+theme/default_font_multichannel_signed_distance_field=true
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+anti_aliasing/quality/msaa_3d=1
+textures/canvas_textures/default_texture_filter=1
+environment/defaults/default_clear_color=Color(0.03, 0.025, 0.02, 1)
+
+[shader_globals]
+
+snow_amount={
+"type": "float",
+"value": 0.0
+}
+foliage_tint={
+"type": "color",
+"value": Color(0.36, 0.42, 0.2, 1)
+}
+wetness={
+"type": "float",
+"value": 0.0
+}
+
+[debug]
+
+gdscript/warnings/inference_on_variant=0
+gdscript/warnings/unused_variable=0
+gdscript/warnings/unused_parameter=0
+gdscript/warnings/shadowed_variable=0
+gdscript/warnings/integer_division=0
+gdscript/warnings/narrowing_conversion=0
+gdscript/warnings/untyped_declaration=0
+gdscript/warnings/unsafe_call_argument=0

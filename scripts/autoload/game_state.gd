@@ -1,0 +1,1179 @@
+extends Node
+## The world simulation: clock, seasons, weather, homestead stash, buildings,
+## survivor roster, quests and district state. The host (or single player)
+## owns it; clients receive snapshots through Net and send requests with
+## GameState.req(). Everything here serializes to plain JSON (see to_dict).
+
+signal time_changed(day: int, minute: float)
+signal hour_passed(hour: int)
+signal dusk_warning
+signal nightfall
+signal dawn(report: Dictionary)
+signal season_changed(season: Dictionary)
+signal weather_changed(weather: String)
+signal stash_changed
+signal roster_changed
+signal buildings_changed
+signal quest_updated(quest_id: String, text: String)
+signal notify(text: String, kind: String)
+signal state_loaded
+signal victory
+
+const SAVE_VERSION := 1
+const ALLOWED_REQUESTS := ["start_build", "deposit_pack", "take_from_stash", "assign_job", "repair_walls",
+	"push_survivor", "mark_container_looted", "destroy_nest", "rescue_survivor", "register_kill",
+	"visit_area", "consume_from_stash", "claim_survivor", "craft"]
+
+var active := false               # a game is running
+var day := 1
+var minute := 480.0               # minute of the day, 0..1440
+var weather := "clear"
+var weather_hours_left := 6.0
+var stash: Dictionary = {}        # item -> count (non-perishable)
+var fresh: Array = []             # [{item, count, expires}] perishables
+var buildings: Dictionary = {}    # id -> {level, target, progress, hours}
+var roster: Dictionary = {}       # survivor id -> state dict
+var quests: Dictionary = {}       # quest id -> {state, progress:[...]}
+var areas: Dictionary = {}        # area id -> {visited, reclaimed, looted:{}, nests:[], rescued:[]}
+var flags: Dictionary = {}
+var stats := {"kills": 0, "nights": 0, "deaths": 0, "items_found": 0}
+var wall_hp := 0.0
+var current_area := "homestead"
+var players: Dictionary = {}      # peer id -> survivor id
+var last_report: Dictionary = {}
+var _last_hour := -1
+var _warned_dusk := false
+var _was_night := false
+var _sync_timer := 0.0
+var _dirty := false
+var raid_fought := false          # set by the world when a night raid was fought in person
+var sleep_defenders := 0          # players asleep at home while the night resolves
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+
+
+# =================================================================== setup
+
+func new_game(start_survivor: String) -> void:
+	var cal := Content.calendar()
+	day = 1
+	minute = float(cal["start_hour"]) * 60.0
+	stash = {"canned_beans": 6, "bottled_water": 8, "wood": 18, "rope": 4, "nails": 6, "firewood": 10, "bandage": 3, "seeds": 2, "pistol_ammo": 12}
+	fresh = [{"item": "apple", "count": 4, "expires": 6}]
+	buildings.clear()
+	for b in Content.list("buildings"):
+		var lvl := int(b.get("start_level", 0))
+		buildings[b["id"]] = {"level": lvl, "target": lvl, "progress": 0.0, "hours": 0.0}
+	roster.clear()
+	for s in Content.list("survivors"):
+		if s.get("starting", false):
+			_add_survivor(s["id"])
+	quests.clear()
+	for q in Content.list("quests"):
+		if q.get("auto_start", false):
+			start_quest(q["id"], true)
+	areas.clear()
+	flags.clear()
+	stats = {"kills": 0, "nights": 0, "deaths": 0, "items_found": 0}
+	wall_hp = max_wall_hp()
+	current_area = "homestead"
+	weather = "clear"
+	players = {1: start_survivor if roster.has(start_survivor) else roster.keys()[0]}
+	_last_hour = int(minute / 60)
+	_was_night = is_night()
+	_warned_dusk = false
+	active = true
+	visit_area("homestead")
+	state_loaded.emit()
+
+
+func _add_survivor(id: String) -> void:
+	var s := Content.get_entry("survivors", id)
+	if s.is_empty():
+		return
+	var weapons: Array = s.get("weapons", []).duplicate()
+	var mags := {}
+	for w in weapons:
+		mags[w] = int(Content.weapon(w).get("mag", 0))
+	roster[id] = {"alive": true, "hp": float(s.get("health", 100)), "hunger": 85.0, "thirst": 85.0, "fatigue": 10.0,
+		"warmth": 100.0, "morale": 70.0, "job": "idle", "weapons": weapons, "equipped": 0, "mags": mags,
+		"durability": {}, "pack": {}, "xp": {}}
+	roster_changed.emit()
+
+
+# =================================================================== clock
+
+func season_index() -> int:
+	var seasons := Content.season_list()
+	if seasons.is_empty():
+		return 0
+	var total := 0
+	for s in seasons:
+		total += int(s.get("days", 6))
+	var d := (day - 1) % total
+	for i in seasons.size():
+		d -= int(seasons[i].get("days", 6))
+		if d < 0:
+			return i
+	return 0
+
+
+func season() -> Dictionary:
+	var seasons := Content.season_list()
+	return seasons[season_index()] if not seasons.is_empty() else {}
+
+
+func day_of_season() -> int:
+	var seasons := Content.season_list()
+	var total := 0
+	for s in seasons:
+		total += int(s.get("days", 6))
+	var d := (day - 1) % maxi(total, 1)
+	for s in seasons:
+		var n := int(s.get("days", 6))
+		if d < n:
+			return d + 1
+		d -= n
+	return 1
+
+
+func days_until_winter() -> int:
+	var seasons := Content.season_list()
+	var idx := season_index()
+	if seasons.is_empty() or seasons[idx].get("id") == "winter":
+		return 0
+	var days := int(seasons[idx].get("days", 6)) - day_of_season() + 1
+	var i := (idx + 1) % seasons.size()
+	while seasons[i].get("id") != "winter" and i != idx:
+		days += int(seasons[i].get("days", 6))
+		i = (i + 1) % seasons.size()
+	return days
+
+
+func hour() -> float:
+	return minute / 60.0
+
+
+func is_night() -> bool:
+	var s := season()
+	var h := hour()
+	return h >= float(s.get("dusk", 19)) or h < float(s.get("dawn", 6))
+
+
+func daylight() -> float:
+	## 0 = deep night, 1 = full day, smooth across dawn/dusk.
+	var s := season()
+	var h := hour()
+	var dawn_h := float(s.get("dawn", 6))
+	var dusk_h := float(s.get("dusk", 19))
+	if h < dawn_h - 1.0 or h > dusk_h + 1.0:
+		return 0.0
+	if h < dawn_h + 1.0:
+		return smoothstep(dawn_h - 1.0, dawn_h + 1.0, h)
+	if h > dusk_h - 1.0:
+		return 1.0 - smoothstep(dusk_h - 1.0, dusk_h + 1.0, h)
+	return 1.0
+
+
+func clock_text() -> String:
+	var h := int(minute / 60) % 24
+	var m := int(minute) % 60
+	return "%02d:%02d" % [h, m]
+
+
+func _process(delta: float) -> void:
+	if not active or not Net.is_host():
+		return
+	if get_tree().paused:
+		return
+	advance_minutes(delta * float(Content.calendar()["minutes_per_real_second"]))
+	_sync_timer -= delta
+	if _sync_timer <= 0.0:
+		_sync_timer = 0.5
+		Net.broadcast_time(day, minute, weather)
+		if _dirty:
+			_dirty = false
+			Net.broadcast_state(to_dict())
+
+
+func mark_dirty() -> void:
+	_dirty = true
+
+
+func advance_minutes(m: float) -> void:
+	# step in small chunks so hourly events (construction, weather, dusk) all fire
+	while m > 20.0:
+		_advance(20.0)
+		m -= 20.0
+	_advance(m)
+
+
+func _advance(m: float) -> void:
+	minute += m
+	while minute >= 1440.0:
+		minute -= 1440.0
+		day += 1
+		_on_new_calendar_day()
+	var h := int(minute / 60)
+	if h != _last_hour:
+		_last_hour = h
+		_on_hour(h)
+	var s := season()
+	var night := is_night()
+	if not night and hour() > float(s.get("dusk", 19)) - 1.0 and not _warned_dusk:
+		_warned_dusk = true
+		dusk_warning.emit()
+		Net.broadcast_event("dusk_warning", {})
+	if night and not _was_night:
+		_was_night = true
+		nightfall.emit()
+		Net.broadcast_event("nightfall", {})
+	elif not night and _was_night:
+		_was_night = false
+		_warned_dusk = false
+		stats["nights"] += 1
+		var report := run_daily_tick(raid_fought, sleep_defenders)
+		raid_fought = false
+		dawn.emit(report)
+		Net.broadcast_event("dawn", report)
+	time_changed.emit(day, minute)
+
+
+func set_time(new_day: int, new_minute: float) -> void:
+	day = new_day
+	minute = new_minute
+	_last_hour = int(minute / 60)
+	_was_night = is_night()
+	_warned_dusk = hour() > float(season().get("dusk", 19)) - 1.0
+	time_changed.emit(day, minute)
+	mark_dirty()
+
+
+func _on_new_calendar_day() -> void:
+	var idx := season_index()
+	if day_of_season() == 1:
+		season_changed.emit(Content.season_list()[idx])
+		Net.broadcast_event("season", {"index": idx})
+		notify.emit("%s has come. %s" % [season().get("name", "?"), season().get("desc", "")], "season")
+
+
+func _on_hour(h: int) -> void:
+	hour_passed.emit(h)
+	# construction
+	for id in buildings.keys():
+		var b: Dictionary = buildings[id]
+		if b["target"] > b["level"]:
+			b["progress"] += build_speed()
+			if b["progress"] >= b["hours"]:
+				b["level"] = b["target"]
+				b["progress"] = 0.0
+				var name: String = building_level_def(id, b["level"]).get("name", id)
+				notify.emit("Construction complete: %s" % name, "build")
+				Net.broadcast_event("build_done", {"id": id})
+				if id == "palisade":
+					wall_hp = max_wall_hp()
+				event("build", {"building": id, "level": b["level"]})
+				buildings_changed.emit()
+				mark_dirty()
+	# weather
+	weather_hours_left -= 1.0
+	if weather_hours_left <= 0.0:
+		_roll_weather()
+
+
+func _roll_weather() -> void:
+	var table: Dictionary = season().get("weather", {"clear": 1})
+	var total := 0.0
+	for k in table.keys():
+		total += float(table[k])
+	var r := randf() * total
+	var pick := "clear"
+	for k in table.keys():
+		r -= float(table[k])
+		if r <= 0.0:
+			pick = k
+			break
+	weather_hours_left = randf_range(3.0, 9.0)
+	if pick != weather:
+		weather = pick
+		weather_changed.emit(weather)
+		mark_dirty()
+
+
+func set_weather(w: String) -> void:
+	weather = w
+	weather_hours_left = 6.0
+	weather_changed.emit(w)
+	mark_dirty()
+
+
+# =================================================================== buildings
+
+func building_def(id: String) -> Dictionary:
+	return Content.get_entry("buildings", id)
+
+
+func building_level_def(id: String, level: int) -> Dictionary:
+	var levels: Array = building_def(id).get("levels", [])
+	if level < 0 or level >= levels.size():
+		return {}
+	return levels[level]
+
+
+func building_level(id: String) -> int:
+	return int(buildings.get(id, {}).get("level", 0))
+
+
+func bonus(key: String) -> float:
+	var total := 0.0
+	for id in buildings.keys():
+		total += float(building_level_def(id, buildings[id]["level"]).get("bonus", {}).get(key, 0.0))
+	return total
+
+
+func max_wall_hp() -> float:
+	return bonus("wall_hp")
+
+
+func defense_rating() -> float:
+	var guards := 0
+	for id in roster.keys():
+		if roster[id]["alive"] and roster[id]["job"] == "guard":
+			guards += 1
+	guards = mini(guards, int(bonus("guard_slots")))
+	var weapons_bonus := 0.0
+	for id in roster.keys():
+		if roster[id]["alive"]:
+			weapons_bonus += 1.5
+	return bonus("defense") + guards * 9.0 + weapons_bonus + (wall_hp / max(1.0, max_wall_hp())) * 6.0 * float(max_wall_hp() > 0)
+
+
+func beds() -> int:
+	return int(bonus("beds"))
+
+
+func living_survivors() -> Array:
+	var out := []
+	for id in roster.keys():
+		if roster[id]["alive"]:
+			out.append(id)
+	return out
+
+
+func build_speed() -> float:
+	var speed := 1.0
+	for id in roster.keys():
+		var r: Dictionary = roster[id]
+		if r["alive"] and r["job"] == "build":
+			var s := Content.get_entry("survivors", id)
+			speed += 0.35 + 0.1 * float(s.get("skills", {}).get("building", 1))
+			speed *= float(s.get("trait", {}).get("build_mult", 1.0)) if s.get("trait", {}).has("build_mult") else 1.0
+	return speed
+
+
+func can_afford(cost: Dictionary) -> bool:
+	for it in cost.keys():
+		if stash_count(it) < int(cost[it]):
+			return false
+	return true
+
+
+func start_build(id: String) -> bool:
+	var b: Dictionary = buildings.get(id, {})
+	if b.is_empty() or b["target"] > b["level"]:
+		return false
+	var next := int(b["level"]) + 1
+	var def := building_level_def(id, next)
+	if def.is_empty():
+		return false
+	var cost: Dictionary = def.get("cost", {})
+	if not can_afford(cost):
+		notify.emit("Not enough materials.", "warn")
+		return false
+	for it in cost.keys():
+		remove_from_stash(it, int(cost[it]))
+	b["target"] = next
+	b["hours"] = float(def.get("hours", 1))
+	b["progress"] = 0.0
+	if b["hours"] <= 0.0:
+		b["level"] = next
+	notify.emit("Construction started: %s (%d h)" % [def.get("name", id), int(b["hours"])], "build")
+	Net.broadcast_event("build_started", {"id": id})
+	buildings_changed.emit()
+	mark_dirty()
+	return true
+
+
+func repair_walls() -> bool:
+	var missing := max_wall_hp() - wall_hp
+	if missing <= 1.0:
+		return false
+	var wood_needed := int(ceil(missing / 60.0))
+	var have := stash_count("wood")
+	if have <= 0:
+		notify.emit("Need lumber to repair the walls.", "warn")
+		return false
+	var use := mini(have, wood_needed)
+	remove_from_stash("wood", use)
+	wall_hp = min(max_wall_hp(), wall_hp + use * 60.0)
+	notify.emit("Walls repaired (%d lumber)." % use, "build")
+	buildings_changed.emit()
+	mark_dirty()
+	return true
+
+
+func damage_walls(amount: float) -> void:
+	if max_wall_hp() <= 0:
+		return
+	var was := wall_hp
+	wall_hp = max(0.0, wall_hp - amount)
+	if was > 0.0 and wall_hp <= 0.0:
+		notify.emit("The palisade has been breached!", "danger")
+		Net.broadcast_event("breach", {})
+	buildings_changed.emit()
+	mark_dirty()
+
+
+# =================================================================== stash
+
+func stash_count(item: String) -> int:
+	var n := int(stash.get(item, 0))
+	for b in fresh:
+		if b["item"] == item:
+			n += int(b["count"])
+	return n
+
+
+func stash_total_by_tag(tag: String) -> int:
+	var n := 0
+	for it in stash.keys():
+		if tag in Content.item(it).get("tags", []):
+			n += int(stash[it])
+	for b in fresh:
+		if tag in Content.item(b["item"]).get("tags", []):
+			n += int(b["count"])
+	return n
+
+
+func stash_total_by_category(cat: String) -> int:
+	var n := 0
+	for it in all_stash_items():
+		if Content.item(it).get("category", "") == cat:
+			n += stash_count(it)
+	return n
+
+
+func all_stash_items() -> Array:
+	var keys := stash.keys()
+	for b in fresh:
+		if not keys.has(b["item"]):
+			keys.append(b["item"])
+	keys.sort()
+	return keys
+
+
+func add_to_stash(item: String, count: int) -> void:
+	if count <= 0:
+		return
+	var def := Content.item(item)
+	if def.has("spoil_days"):
+		fresh.append({"item": item, "count": count, "expires": day + int(def["spoil_days"])})
+	else:
+		stash[item] = int(stash.get(item, 0)) + count
+	stash_changed.emit()
+	mark_dirty()
+	_check_stash_quests()
+
+
+func remove_from_stash(item: String, count: int) -> int:
+	var removed := 0
+	# perishables: oldest first
+	fresh.sort_custom(func(a, b): return a["expires"] < b["expires"])
+	for b in fresh:
+		if removed >= count:
+			break
+		if b["item"] == item:
+			var take := mini(int(b["count"]), count - removed)
+			b["count"] -= take
+			removed += take
+	fresh = fresh.filter(func(b): return b["count"] > 0)
+	if removed < count and stash.has(item):
+		var take := mini(int(stash[item]), count - removed)
+		stash[item] -= take
+		removed += take
+		if stash[item] <= 0:
+			stash.erase(item)
+	stash_changed.emit()
+	mark_dirty()
+	return removed
+
+
+func deposit_pack(survivor_id: String, pack: Dictionary) -> void:
+	var n := 0
+	for it in pack.keys():
+		add_to_stash(it, int(pack[it]))
+		n += int(pack[it])
+	if roster.has(survivor_id):
+		roster[survivor_id]["pack"] = {}
+	if n > 0:
+		notify.emit("%d items stored in the homestead stash." % n, "loot")
+	roster_changed.emit()
+
+
+func take_from_stash(survivor_id: String, item: String, count: int) -> void:
+	if not roster.has(survivor_id):
+		return
+	var got := remove_from_stash(item, count)
+	if got <= 0:
+		return
+	var def := Content.item(item)
+	if def.get("category") == "weapon":
+		var ws: Array = roster[survivor_id]["weapons"]
+		ws.append(item)
+		roster[survivor_id]["mags"][item] = 0
+	else:
+		var pack: Dictionary = roster[survivor_id]["pack"]
+		pack[item] = int(pack.get(item, 0)) + got
+	roster_changed.emit()
+	mark_dirty()
+	Net.send_survivor_to_owner(survivor_id)
+
+
+func consume_from_stash(survivor_id: String, item: String) -> void:
+	if remove_from_stash(item, 1) <= 0:
+		return
+	apply_consumable(survivor_id, item)
+	Net.send_survivor_to_owner(survivor_id)
+
+
+func apply_consumable(survivor_id: String, item: String) -> void:
+	var r: Dictionary = roster.get(survivor_id, {})
+	if r.is_empty():
+		return
+	var d := Content.item(item)
+	r["hunger"] = clampf(r["hunger"] + float(d.get("hunger", 0)), 0, 100)
+	r["thirst"] = clampf(r["thirst"] + float(d.get("thirst", 0)), 0, 100)
+	r["fatigue"] = clampf(r["fatigue"] + float(d.get("fatigue", 0)), 0, 100)
+	r["warmth"] = clampf(r["warmth"] + float(d.get("warmth", 0)), 0, 100)
+	var max_hp := float(Content.get_entry("survivors", survivor_id).get("health", 100))
+	r["hp"] = clampf(r["hp"] + float(d.get("health", 0)), 1, max_hp)
+	roster_changed.emit()
+
+
+func craft(recipe: String) -> void:
+	# Workshop crafting: data could be moved to JSON later (see ROADMAP).
+	var recipes := {
+		"pistol_ammo": {"needs": {"scrap": 2, "parts": 1}, "gives": 8, "tier": 1},
+		"shells": {"needs": {"scrap": 2, "parts": 1}, "gives": 4, "tier": 1},
+		"bolts": {"needs": {"wood": 1, "scrap": 1}, "gives": 6, "tier": 1},
+		"bandage": {"needs": {"cloth": 2}, "gives": 2, "tier": 0},
+		"rifle_ammo": {"needs": {"scrap": 3, "parts": 2}, "gives": 5, "tier": 2},
+	}
+	var r: Dictionary = recipes.get(recipe, {})
+	if r.is_empty() or bonus("craft_tier") < float(r["tier"]):
+		notify.emit("The workshop can't make that yet.", "warn")
+		return
+	if not can_afford(r["needs"]):
+		notify.emit("Not enough materials.", "warn")
+		return
+	for it in r["needs"].keys():
+		remove_from_stash(it, int(r["needs"][it]))
+	add_to_stash(recipe, int(r["gives"]))
+	notify.emit("Crafted %d x %s" % [r["gives"], Content.item_name(recipe)], "build")
+
+
+func recipes() -> Array:
+	return [["bandage", {"cloth": 2}, 2, 0], ["pistol_ammo", {"scrap": 2, "parts": 1}, 8, 1],
+		["shells", {"scrap": 2, "parts": 1}, 4, 1], ["bolts", {"wood": 1, "scrap": 1}, 6, 1],
+		["rifle_ammo", {"scrap": 3, "parts": 2}, 5, 2]]
+
+
+# =================================================================== roster
+
+func assign_job(survivor_id: String, job: String) -> void:
+	if roster.has(survivor_id):
+		roster[survivor_id]["job"] = job
+		roster_changed.emit()
+		mark_dirty()
+
+
+func survivor_controlled_by(sid: String) -> int:
+	for peer in players.keys():
+		if players[peer] == sid:
+			return int(peer)
+	return 0
+
+
+func claim_survivor(peer_id: int, sid: String) -> void:
+	if not roster.has(sid) or not roster[sid]["alive"]:
+		return
+	var other := survivor_controlled_by(sid)
+	if other != 0 and other != peer_id:
+		return
+	players[peer_id] = sid
+	if roster[sid]["job"] == "expedition":
+		roster[sid]["job"] = "idle"
+	roster_changed.emit()
+	mark_dirty()
+
+
+func push_survivor(sid: String, state: Dictionary) -> void:
+	if roster.has(sid):
+		for k in state.keys():
+			roster[sid][k] = state[k]
+		mark_dirty()
+
+
+func survivor_died(sid: String) -> void:
+	if not roster.has(sid):
+		return
+	roster[sid]["alive"] = false
+	roster[sid]["job"] = "dead"
+	stats["deaths"] += 1
+	notify.emit("%s has fallen." % Content.get_entry("survivors", sid).get("name", sid), "danger")
+	roster_changed.emit()
+	mark_dirty()
+
+
+func rescue_survivor(sid: String, area_id: String) -> void:
+	if roster.has(sid):
+		return
+	_add_survivor(sid)
+	roster[sid]["job"] = "idle"
+	area_state(area_id)["rescued"].append(sid)
+	var name: String = Content.get_entry("survivors", sid).get("name", sid)
+	if living_survivors().size() > beds():
+		notify.emit("%s joins the homestead, but there are not enough beds. Morale will suffer." % name, "warn")
+	else:
+		notify.emit("%s joins the homestead." % name, "rescue")
+	event("recruit", {"survivor": sid})
+	mark_dirty()
+
+
+func followers_for(peer_id: int) -> Array:
+	## Survivors set to "expedition" follow the host; up to 2.
+	if peer_id != 1:
+		return []
+	var out := []
+	for id in roster.keys():
+		var r: Dictionary = roster[id]
+		if r["alive"] and r["job"] == "expedition" and survivor_controlled_by(id) == 0:
+			out.append(id)
+	return out.slice(0, 2)
+
+
+# =================================================================== areas
+
+func area_state(id: String) -> Dictionary:
+	if not areas.has(id):
+		areas[id] = {"visited": false, "reclaimed": false, "looted": {}, "nests": [], "rescued": []}
+	return areas[id]
+
+
+func visit_area(id: String) -> void:
+	current_area = id
+	var st := area_state(id)
+	if not st["visited"]:
+		st["visited"] = true
+		flags[id + "_visited"] = true
+		event("visit", {"area": id})
+	mark_dirty()
+
+
+func is_container_looted(area_id: String, cid: String, respawn_days: int) -> bool:
+	var looted: Dictionary = area_state(area_id)["looted"]
+	if not looted.has(cid):
+		return false
+	if respawn_days <= 0:
+		return true
+	return day - int(looted[cid]) < respawn_days
+
+
+func mark_container_looted(area_id: String, cid: String) -> void:
+	area_state(area_id)["looted"][cid] = day
+	mark_dirty()
+
+
+func destroy_nest(area_id: String, nest_id: String) -> void:
+	var st := area_state(area_id)
+	if nest_id in st["nests"]:
+		return
+	st["nests"].append(nest_id)
+	notify.emit("The nest burns.", "rescue")
+	var area := Content.get_entry("areas", area_id)
+	var total := 0
+	for it in area.get("interactables", []):
+		if it.get("type") == "nest":
+			total += 1
+	if st["nests"].size() >= total and not st["reclaimed"]:
+		st["reclaimed"] = true
+		notify.emit("%s has been reclaimed! It will now supply the homestead each dawn." % area.get("name", area_id), "victory")
+		Net.broadcast_event("reclaimed", {"area": area_id})
+		event("reclaim", {"area": area_id})
+	mark_dirty()
+
+
+func districts() -> Array:
+	return Content.list("areas").filter(func(a): return a.get("kind") == "district")
+
+
+func district_unlocked(a: Dictionary) -> bool:
+	var req: String = a.get("requires", "")
+	return req == "" or flags.get(req, false)
+
+
+func reclaimed_count() -> Vector2i:
+	var ds := districts()
+	var n := 0
+	for a in ds:
+		if area_state(a["id"])["reclaimed"]:
+			n += 1
+	return Vector2i(n, ds.size())
+
+
+# =================================================================== daily tick
+
+func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionary:
+	var s := season()
+	var lines: Array[String] = []
+	var home := []
+	for id in living_survivors():
+		home.append(id)
+	var people := home.size()
+
+	# --- night raid outcome (if nobody fought it in person)
+	if not raid_resolved:
+		var r := resolve_raid_offscreen(defenders_present)
+		lines.append_array(r)
+
+	# --- production
+	var water := int(bonus("water_per_day"))
+	if water > 0:
+		add_to_stash("well_water", water)
+		lines.append("Well: +%d water" % water)
+	var garden := bonus("food_per_day")
+	if garden > 0:
+		var mult := float(s.get("garden_mult", 1.0))
+		if mult <= 0.0:
+			mult = bonus("winter_growing")
+		for id in roster.keys():
+			var r: Dictionary = roster[id]
+			if r["alive"] and r["job"] == "farm":
+				var sv := Content.get_entry("survivors", id)
+				mult *= 1.0 + 0.1 * float(sv.get("skills", {}).get("farming", 1))
+				mult *= float(sv.get("trait", {}).get("garden_mult", 1.0))
+		var food := int(round(garden * mult))
+		if food > 0:
+			add_to_stash("fresh_produce", food)
+			lines.append("Garden: +%d fresh produce" % food)
+		else:
+			lines.append("Garden: nothing grows in %s" % s.get("name", "this season").to_lower())
+	var fw := int(bonus("firewood_per_day"))
+	var choppers := _count_job("idle") + _count_job("build")
+	fw += int(choppers * 0.5)
+	if fw > 0:
+		add_to_stash("firewood", fw)
+		lines.append("Woodshed: +%d firewood" % fw)
+	var wood := int(bonus("wood_per_day"))
+	if wood > 0:
+		add_to_stash("wood", wood)
+	var parts := int(bonus("parts_per_day"))
+	for id in roster.keys():
+		if roster[id]["alive"]:
+			parts += int(Content.get_entry("survivors", id).get("trait", {}).get("parts_per_day", 0)) if bonus("craft_tier") > 0 else 0
+	if parts > 0:
+		add_to_stash("parts", parts)
+		lines.append("Workshop: +%d parts" % parts)
+	var ammo := int(bonus("ammo_per_day"))
+	if ammo > 0:
+		add_to_stash("pistol_ammo", ammo)
+
+	# --- smokehouse preserves perishables
+	var preserve := int(bonus("preserve_per_day"))
+	if preserve > 0:
+		var converted := 0
+		for src in ["raw_meat", "fresh_produce", "apple"]:
+			while converted < preserve and stash_count(src) > 0:
+				remove_from_stash(src, 1)
+				add_to_stash("jerky" if src == "raw_meat" else "preserved_jar", 1)
+				converted += 1
+		if converted > 0:
+			lines.append("Smokehouse: preserved %d food" % converted)
+
+	# --- reclaimed districts send supplies
+	for a in districts():
+		if area_state(a["id"])["reclaimed"]:
+			for it in a.get("yields", {}).keys():
+				add_to_stash(it, int(a["yields"][it]))
+			lines.append("%s sends supplies" % a.get("name", a["id"]))
+
+	# --- consumption: everyone eats, drinks and needs heat
+	var food_needed := int(ceil(people * float(s.get("hunger_mult", 1.0))))
+	var water_needed := int(ceil(people * float(s.get("thirst_mult", 1.0))))
+	var firewood_needed := int(ceil(people * float(s.get("firewood_per_survivor", 0.5)) / maxf(1.0, bonus("warmth") * 0.5)))
+	var ate := _consume_food(food_needed)
+	var drank := _consume_category("drink", water_needed)
+	var burned := remove_from_stash("firewood", firewood_needed)
+	lines.append("Consumed: %d food, %d water, %d firewood" % [ate, drank, burned])
+	var morale_delta := 0.0
+	if ate < food_needed:
+		lines.append("HUNGER: %d went without food!" % (food_needed - ate))
+		morale_delta -= 8.0 * (food_needed - ate)
+	if drank < water_needed:
+		lines.append("THIRST: %d went without water!" % (water_needed - drank))
+		morale_delta -= 10.0 * (water_needed - drank)
+	if burned < firewood_needed:
+		lines.append("COLD: the hearth went dark. Survivors are freezing.")
+		morale_delta -= 6.0 * (firewood_needed - burned)
+	if people > beds():
+		morale_delta -= 4.0 * (people - beds())
+		lines.append("Crowded: %d without a bed" % (people - beds()))
+	morale_delta += bonus("morale") * 0.3
+	var heal := bonus("heal_per_day")
+	for id in home:
+		var r: Dictionary = roster[id]
+		var sv := Content.get_entry("survivors", id)
+		var max_hp := float(sv.get("health", 100))
+		var h := heal * float(sv.get("trait", {}).get("heal_mult", 1.0))
+		for other in home:
+			h *= float(Content.get_entry("survivors", other).get("trait", {}).get("heal_mult", 1.0)) if other != id else 1.0
+		r["hp"] = min(max_hp, r["hp"] + h)
+		r["morale"] = clampf(r["morale"] + morale_delta, 0, 100)
+		if ate < food_needed:
+			r["hp"] = max(1.0, r["hp"] - 12.0)
+		if burned < firewood_needed and float(s.get("cold_per_hour", 0)) > 5:
+			r["hp"] = max(1.0, r["hp"] - 10.0)
+		if survivor_controlled_by(id) == 0:
+			r["hunger"] = 80.0
+			r["thirst"] = 80.0
+			r["fatigue"] = 10.0
+			r["warmth"] = 100.0
+
+	# --- spoilage
+	var spoiled := 0
+	for b in fresh:
+		if int(b["expires"]) <= day:
+			spoiled += int(b["count"])
+			b["count"] = 0
+	fresh = fresh.filter(func(b): return b["count"] > 0)
+	if spoiled > 0:
+		lines.append("Spoiled: %d fresh food rotted" % spoiled)
+
+	# --- winter warning
+	var dw := days_until_winter()
+	if dw > 0 and dw <= 4:
+		lines.append("Winter in %d days. Preserved food: %d, firewood: %d" % [dw, stash_total_by_tag("preserved"), stash_count("firewood")])
+
+	_check_stash_quests()
+	event("dawn", {"day": day})
+	var report := {"day": day, "season": s.get("name", ""), "lines": lines}
+	last_report = report
+	roster_changed.emit()
+	stash_changed.emit()
+	mark_dirty()
+	return report
+
+
+func _count_job(job: String) -> int:
+	var n := 0
+	for id in roster.keys():
+		if roster[id]["alive"] and roster[id]["job"] == job and survivor_controlled_by(id) == 0:
+			n += 1
+	return n
+
+
+func _consume_food(n: int) -> int:
+	var eaten := 0
+	# eat what will spoil first, then preserved stores
+	fresh.sort_custom(func(a, b): return a["expires"] < b["expires"])
+	for b in fresh:
+		while eaten < n and b["count"] > 0 and Content.item(b["item"]).get("category") == "food":
+			b["count"] -= 1
+			eaten += 1
+	fresh = fresh.filter(func(b): return b["count"] > 0)
+	if eaten < n:
+		eaten += _consume_category("food", n - eaten)
+	return eaten
+
+
+func _consume_category(cat: String, n: int) -> int:
+	var got := 0
+	for it in all_stash_items():
+		if got >= n:
+			break
+		if Content.item(it).get("category") == cat:
+			got += remove_from_stash(it, n - got)
+	return got
+
+
+func raid_threat() -> float:
+	var hp: Dictionary = Content.get_entry("areas", "homestead").get("night_raid", {})
+	return (float(hp.get("base", 6)) + day * float(hp.get("per_day", 1.0))) * float(season().get("night_horde_mult", 1.0))
+
+
+func resolve_raid_offscreen(defenders_present := 0) -> Array:
+	var lines: Array = []
+	var threat := raid_threat() * 3.0
+	var defense := defense_rating() + defenders_present * 10.0
+	var outcome := defense - threat * randf_range(0.7, 1.2)
+	if outcome >= 0:
+		lines.append("The night raid broke against our defenses (threat %d vs defense %d)." % [int(threat), int(defense)])
+		if max_wall_hp() > 0:
+			damage_walls(threat * 2.0)
+	else:
+		var dmg := -outcome
+		damage_walls(dmg * 12.0)
+		lines.append("The dead pushed hard in the night (threat %d vs defense %d)." % [int(threat), int(defense)])
+		if dmg > 6 or max_wall_hp() <= 0:
+			var stolen := int(dmg)
+			for it in ["canned_beans", "fresh_produce", "firewood", "bottled_water"]:
+				stolen -= remove_from_stash(it, mini(stolen, 3))
+			lines.append("Stores were trampled and spoiled.")
+		if dmg > 12:
+			var victims := living_survivors().filter(func(id): return survivor_controlled_by(id) == 0)
+			if not victims.is_empty():
+				var v: String = victims.pick_random()
+				roster[v]["hp"] -= 35.0
+				var name: String = Content.get_entry("survivors", v).get("name", v)
+				if roster[v]["hp"] <= 0:
+					survivor_died(v)
+					lines.append("%s was dragged from the walls and killed." % name)
+				else:
+					lines.append("%s was badly hurt holding the line." % name)
+	return lines
+
+
+# =================================================================== quests
+
+func start_quest(id: String, silent := false) -> void:
+	var q := Content.get_entry("quests", id)
+	if q.is_empty() or quests.has(id):
+		return
+	var prog := []
+	for o in q.get("objectives", []):
+		prog.append(0)
+	quests[id] = {"state": "active", "progress": prog}
+	if not silent:
+		notify.emit("New task: %s" % q.get("title", id), "quest")
+	quest_updated.emit(id, q.get("title", id))
+	_check_stash_quests()
+	_retro_check(id)
+	mark_dirty()
+
+
+func _retro_check(id: String) -> void:
+	# objectives that may already be satisfied when the quest begins
+	var q := Content.get_entry("quests", id)
+	var objs: Array = q.get("objectives", [])
+	for i in objs.size():
+		var o: Dictionary = objs[i]
+		match o.get("type"):
+			"build":
+				if building_level(o["building"]) >= int(o.get("level", 1)):
+					quests[id]["progress"][i] = 1
+			"recruit":
+				if roster.has(o["survivor"]):
+					quests[id]["progress"][i] = 1
+			"visit":
+				if area_state(o["area"])["visited"]:
+					quests[id]["progress"][i] = 1
+			"reclaim":
+				if area_state(o["area"])["reclaimed"]:
+					quests[id]["progress"][i] = 1
+	_try_complete(id)
+
+
+func objective_done(q: Dictionary, i: int, progress: Array) -> bool:
+	var o: Dictionary = q["objectives"][i]
+	var need := int(o.get("count", 1))
+	return int(progress[i]) >= need
+
+
+func event(kind: String, data: Dictionary) -> void:
+	if not Net.is_host():
+		return
+	for id in quests.keys():
+		if quests[id]["state"] != "active":
+			continue
+		var q := Content.get_entry("quests", id)
+		var objs: Array = q.get("objectives", [])
+		var changed := false
+		for i in objs.size():
+			var o: Dictionary = objs[i]
+			var t: String = o.get("type", "")
+			match t:
+				"build":
+					if kind == "build" and data.get("building") == o.get("building") and int(data.get("level", 0)) >= int(o.get("level", 1)):
+						quests[id]["progress"][i] = 1
+						changed = true
+				"recruit":
+					if kind == "recruit" and (o.get("survivor", "") == "" or data.get("survivor") == o.get("survivor")):
+						quests[id]["progress"][i] = int(quests[id]["progress"][i]) + 1
+						changed = true
+				"visit":
+					if kind == "visit" and data.get("area") == o.get("area"):
+						quests[id]["progress"][i] = 1
+						changed = true
+				"reclaim":
+					if kind == "reclaim" and data.get("area") == o.get("area"):
+						quests[id]["progress"][i] = 1
+						changed = true
+				"reclaim_all":
+					var rc := reclaimed_count()
+					quests[id]["progress"][i] = 1 if rc.x >= rc.y and rc.y > 0 else 0
+					changed = true
+				"kill":
+					if kind == "kill" and (o.get("enemy", "") == "" or data.get("enemy") == o.get("enemy")):
+						quests[id]["progress"][i] = int(quests[id]["progress"][i]) + 1
+						changed = true
+				"survive_nights":
+					if kind == "dawn":
+						quests[id]["progress"][i] = int(quests[id]["progress"][i]) + 1
+						changed = true
+				"day_reached":
+					if kind == "dawn" and int(data.get("day", 0)) >= int(o.get("day", 1)):
+						quests[id]["progress"][i] = 1
+						changed = true
+				"flag":
+					if flags.get(o.get("flag", ""), false):
+						quests[id]["progress"][i] = 1
+						changed = true
+		if changed:
+			_try_complete(id)
+			mark_dirty()
+
+
+func _check_stash_quests() -> void:
+	for id in quests.keys():
+		if quests[id]["state"] != "active":
+			continue
+		var q := Content.get_entry("quests", id)
+		var objs: Array = q.get("objectives", [])
+		for i in objs.size():
+			var o: Dictionary = objs[i]
+			match o.get("type", ""):
+				"stash_item":
+					quests[id]["progress"][i] = stash_count(o["item"])
+				"stash_tag":
+					quests[id]["progress"][i] = stash_total_by_tag(o["tag"])
+				"stash_category":
+					quests[id]["progress"][i] = stash_total_by_category(o["category"])
+		_try_complete(id)
+
+
+func _try_complete(id: String) -> void:
+	var q := Content.get_entry("quests", id)
+	if quests[id]["state"] != "active":
+		return
+	var objs: Array = q.get("objectives", [])
+	for i in objs.size():
+		if not objective_done(q, i, quests[id]["progress"]):
+			return
+	quests[id]["state"] = "done"
+	notify.emit("Task complete: %s" % q.get("title", id), "quest")
+	Net.broadcast_event("quest_done", {"id": id})
+	var rw: Dictionary = q.get("rewards", {})
+	for it in rw.get("items", {}).keys():
+		add_to_stash(it, int(rw["items"][it]))
+	for sid in rw.get("survivors", []):
+		_add_survivor(sid)
+	for f in rw.get("flags", []):
+		flags[f] = true
+	for nxt in rw.get("start", []):
+		start_quest(nxt)
+	if rw.get("victory", false):
+		flags["victory"] = true
+		victory.emit()
+		Net.broadcast_event("victory", {})
+	quest_updated.emit(id, q.get("title", id))
+
+
+func register_kill(enemy_id: String) -> void:
+	stats["kills"] += 1
+	event("kill", {"enemy": enemy_id})
+
+
+# =================================================================== requests (client -> host)
+
+func req(method: String, args: Array = []) -> void:
+	if Net.is_host():
+		if method in ALLOWED_REQUESTS:
+			callv(method, args)
+	else:
+		Net.request_host(method, args)
+
+
+# =================================================================== serialization
+
+func to_dict() -> Dictionary:
+	return {"version": SAVE_VERSION, "day": day, "minute": minute, "weather": weather, "stash": stash, "fresh": fresh,
+		"buildings": buildings, "roster": roster, "quests": quests, "areas": areas, "flags": flags, "stats": stats,
+		"wall_hp": wall_hp, "current_area": current_area, "players": _players_to_json()}
+
+
+func _players_to_json() -> Dictionary:
+	var d := {}
+	for k in players.keys():
+		d[str(k)] = players[k]
+	return d
+
+
+func from_dict(d: Dictionary, as_client := false) -> void:
+	day = int(d.get("day", 1))
+	if not as_client:
+		minute = float(d.get("minute", 480))
+	weather = str(d.get("weather", "clear"))
+	stash = _intify(d.get("stash", {}))
+	fresh = d.get("fresh", [])
+	for b in fresh:
+		b["count"] = int(b["count"])
+		b["expires"] = int(b["expires"])
+	buildings = d.get("buildings", {})
+	for id in buildings.keys():
+		buildings[id]["level"] = int(buildings[id]["level"])
+		buildings[id]["target"] = int(buildings[id]["target"])
+	# make sure buildings added by mods after the save exist
+	for b in Content.list("buildings"):
+		if not buildings.has(b["id"]):
+			var lvl := int(b.get("start_level", 0))
+			buildings[b["id"]] = {"level": lvl, "target": lvl, "progress": 0.0, "hours": 0.0}
+	var incoming: Dictionary = d.get("roster", {})
+	if as_client:
+		# keep our own survivor's live state (we are authoritative for it)
+		var mine: String = players.get(multiplayer.get_unique_id(), "")
+		if mine != "" and roster.has(mine) and incoming.has(mine):
+			incoming[mine] = roster[mine]
+	roster = incoming
+	for id in roster.keys():
+		roster[id]["pack"] = _intify(roster[id].get("pack", {}))
+		roster[id]["equipped"] = int(roster[id].get("equipped", 0))
+	quests = d.get("quests", {})
+	areas = d.get("areas", {})
+	flags = d.get("flags", {})
+	stats = d.get("stats", stats)
+	wall_hp = float(d.get("wall_hp", 0))
+	current_area = str(d.get("current_area", "homestead"))
+	var p: Dictionary = d.get("players", {})
+	if not as_client:
+		players = {1: p.get("1", roster.keys()[0] if not roster.is_empty() else "")}
+	else:
+		players = {}
+		for k in p.keys():
+			players[int(k)] = p[k]
+	_last_hour = int(minute / 60)
+	_was_night = is_night()
+	active = true
+	if not as_client:
+		state_loaded.emit()
+	stash_changed.emit()
+	roster_changed.emit()
+	buildings_changed.emit()
+
+
+func _intify(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d.keys():
+		out[k] = int(d[k])
+	return out

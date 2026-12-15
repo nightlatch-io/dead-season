@@ -1,0 +1,16 @@
+{
+  "items": [
+    {"id": "hand_warmer", "name": "Hand Warmer", "category": "medical", "desc": "A chemical pouch that heats when shaken. Worth its weight in January.",
+     "warmth": 25, "weight": 0.1, "tags": ["preserved"], "color": "#c0392b"},
+    {"id": "canned_beans", "desc": "Overridden by the example mod: only the description changes, every other field is kept."}
+  ],
+  "behaviors": [
+    {"id": "screamer", "desc": "Shrieks when hurt and pulls every dead thing nearby toward the noise.",
+     "wander_radius": 6, "investigate": true, "give_up_time": 8, "scream_radius": 22.0, "script": "screamer.gd"}
+  ],
+  "enemies": [
+    {"id": "screamer", "name": "Screamer", "behavior": "screamer", "hp": 40, "speed": 1.9, "damage": 6, "attack_rate": 0.9, "attack_range": 1.2,
+     "sight": 15, "hearing": 1.4, "scale": 0.92, "colors": {"skin": "#9a9a86", "cloth": "#5a2a2a"}, "night_speed_mult": 1.3,
+     "loot_table": "zombie_pockets", "loot_chance": 0.3}
+  ]
+}

@@ -1,0 +1,662 @@
+class_name Player
+extends CharacterBody3D
+## A survivor controlled by a person. The local player reads input and is
+## authoritative for its own movement, needs and backpack; remote players
+## are interpolated puppets fed by Net.
+
+signal died
+
+const BASE_SPEED := 4.3
+const SPRINT_MULT := 1.6
+const PACK_BASE := 22.0
+
+var peer_id := 1
+var survivor_id := ""
+var is_local := true
+var sdef: Dictionary = {}
+var game: Node
+var rig: HumanoidRig
+var max_hp := 100.0
+var stamina := 100.0
+var max_stamina := 100.0
+var attack_cd := 0.0
+var reload_t := 0.0
+var dodge_t := 0.0
+var dodge_dir := Vector3.ZERO
+var invuln := 0.0
+var dead := false
+var light_on := false
+var crouching := false
+var aim_dir := Vector3.FORWARD
+var last_mouse_move := 0.0
+var knock := Vector3.ZERO
+var step_t := 0.0
+var needs_t := 0.0
+var sync_t := 0.0
+var lantern: OmniLight3D
+var flashlight: SpotLight3D
+var name_label: Label3D
+var interact_target: Interactable
+var searching_t := -1.0
+var searching: Interactable
+var near_fire := false
+# remote puppet
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var net_state: Dictionary = {}
+
+
+func setup(p_game: Node, p_peer: int, p_survivor: String, local: bool) -> void:
+	game = p_game
+	peer_id = p_peer
+	survivor_id = p_survivor
+	is_local = local
+	name = "P%d" % peer_id
+	sdef = Content.get_entry("survivors", survivor_id)
+	max_hp = float(sdef.get("health", 100))
+	max_stamina = float(sdef.get("stamina", 100))
+	stamina = max_stamina
+	collision_layer = 2
+	collision_mask = 1 | 4
+	add_to_group("players")
+	add_to_group("targets")
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.33
+	cap.height = 1.8
+	shape.shape = cap
+	shape.position.y = 0.9
+	add_child(shape)
+	rig = HumanoidRig.new()
+	add_child(rig)
+	rig.build(sdef.get("colors", {}), false, 1.0, hash(survivor_id))
+	lantern = OmniLight3D.new()
+	lantern.light_color = Color(1.0, 0.72, 0.42)
+	lantern.light_energy = 0.0
+	lantern.omni_range = 7.0
+	lantern.shadow_enabled = Settings.shadows_enabled()
+	lantern.position = Vector3(0, 1.6, 0.25)
+	add_child(lantern)
+	flashlight = SpotLight3D.new()
+	flashlight.light_color = Color(1.0, 0.95, 0.85)
+	flashlight.light_energy = 5.0
+	flashlight.spot_range = 22.0
+	flashlight.spot_angle = 24.0
+	flashlight.shadow_enabled = Settings.shadows_enabled()
+	flashlight.position = Vector3(0.2, 1.4, -0.3)
+	flashlight.rotation_degrees = Vector3(-12, 0, 0)
+	flashlight.visible = false
+	add_child(flashlight)
+	name_label = Props.label3d(self, Net.player_name(peer_id) + "\n" + sdef.get("name", ""), Vector3(0, 2.4, 0), 36)
+	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label.visible = not is_local
+	refresh_weapon()
+
+
+func state() -> Dictionary:
+	return GameState.roster.get(survivor_id, {})
+
+
+func hp() -> float:
+	return float(state().get("hp", max_hp))
+
+
+func is_dead() -> bool:
+	return dead
+
+
+func current_weapon_id() -> String:
+	var s := state()
+	var ws: Array = s.get("weapons", [])
+	if ws.is_empty():
+		return "fists"
+	return ws[clampi(int(s.get("equipped", 0)), 0, ws.size() - 1)]
+
+
+func weapon() -> Dictionary:
+	return Content.weapon(current_weapon_id())
+
+
+func is_firearm() -> bool:
+	return weapon().has("ammo")
+
+
+func refresh_weapon() -> void:
+	var w := weapon()
+	rig.set_weapon(w.get("model", "none"), w.has("ammo"))
+
+
+func affinity() -> float:
+	return float(sdef.get("affinity", {}).get(weapon().get("class", "blunt"), 1.0))
+
+
+# ================================================================== loop
+
+func _physics_process(delta: float) -> void:
+	if not is_local:
+		_puppet(delta)
+		return
+	if dead:
+		return
+	var paused_ui: bool = game.ui_blocking()
+	attack_cd -= delta
+	invuln -= delta
+	var w := weapon()
+	# --- reload
+	if reload_t > 0.0:
+		reload_t -= delta
+		if reload_t <= 0.0:
+			_finish_reload()
+	# --- movement
+	var input := Vector2.ZERO
+	if not paused_ui:
+		input = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var dir := Vector3(input.x, 0, input.y).rotated(Vector3.UP, game.cam_yaw())
+	var spd := BASE_SPEED * float(sdef.get("speed", 1.0))
+	spd *= float(GameState.season().get("move_mult", 1.0))
+	var s := state()
+	if float(s.get("fatigue", 0)) > 80:
+		spd *= 0.82
+	if float(s.get("warmth", 100)) < 20:
+		spd *= 0.85
+	if hp() < max_hp * 0.25:
+		spd *= 0.85
+	var sprinting := false
+	if not paused_ui and Input.is_action_pressed("sprint") and input.length() > 0.2 and stamina > 5:
+		sprinting = true
+		spd *= SPRINT_MULT
+		stamina -= delta * 14.0 * float(sdef.get("trait", {}).get("sprint_cost_mult", 1.0))
+	else:
+		var regen := 18.0 if float(s.get("fatigue", 0)) < 80 else 8.0
+		stamina = min(max_stamina, stamina + delta * regen)
+	if searching_t >= 0.0:
+		spd *= 0.0
+		_tick_search(delta)
+	if Input.is_action_pressed("aim") and is_firearm():
+		spd *= 0.55
+	# --- dodge
+	if dodge_t > 0.0:
+		dodge_t -= delta
+		velocity.x = dodge_dir.x * 10.0
+		velocity.z = dodge_dir.z * 10.0
+	else:
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
+		if not paused_ui and Input.is_action_just_pressed("dodge") and stamina >= 20:
+			stamina -= 20
+			dodge_t = 0.22
+			invuln = 0.3
+			dodge_dir = dir.normalized() if dir.length() > 0.1 else -transform.basis.z
+			Audio.sfx("swing", -10)
+	velocity += knock
+	knock = knock.move_toward(Vector3.ZERO, delta * 25.0)
+	if not is_on_floor():
+		velocity.y -= 20.0 * delta
+	else:
+		velocity.y = 0
+	move_and_slide()
+	# --- facing / aiming
+	var aim_in := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down") if not paused_ui else Vector2.ZERO
+	if aim_in.length() > 0.3:
+		aim_dir = Vector3(aim_in.x, 0, aim_in.y).rotated(Vector3.UP, game.cam_yaw()).normalized()
+	elif not Settings.using_pad and not paused_ui:
+		var mp: Variant = game.mouse_ground_point()
+		if mp != null:
+			var d: Vector3 = mp - global_position
+			d.y = 0
+			if d.length() > 0.3:
+				aim_dir = d.normalized()
+	elif dir.length() > 0.2:
+		aim_dir = dir.normalized()
+	if Settings.using_pad and Settings.get_val("aim_assist", true) and (Input.is_action_pressed("attack") or Input.is_action_pressed("aim")):
+		var assist := _aim_assist(aim_dir, 14.0 if is_firearm() else 30.0, float(w.get("range", 2)) + 1.0)
+		if assist != Vector3.ZERO:
+			aim_dir = aim_dir.slerp(assist, 0.6).normalized()
+	var yaw := atan2(-aim_dir.x, -aim_dir.z)
+	rotation.y = lerp_angle(rotation.y, yaw, clampf(delta * 16.0, 0, 1))
+	rig.aiming = Input.is_action_pressed("aim") and not paused_ui
+	# --- actions
+	if not paused_ui:
+		if Input.is_action_pressed("attack") and attack_cd <= 0.0 and reload_t <= 0.0 and searching_t < 0.0 and not game.editor_active():
+			_attack()
+		if Input.is_action_just_pressed("reload"):
+			start_reload()
+		if Input.is_action_just_pressed("weapon_next"):
+			cycle_weapon(1)
+		if Input.is_action_just_pressed("weapon_prev"):
+			cycle_weapon(-1)
+		if Input.is_action_just_pressed("flashlight"):
+			light_on = not light_on
+			Audio.ui("ui_move")
+		if Input.is_action_just_pressed("quick_use"):
+			quick_use()
+		if Input.is_action_just_pressed("interact"):
+			if searching_t >= 0.0:
+				_cancel_search()
+			elif interact_target:
+				game.on_interact(interact_target, self)
+	_update_lights()
+	_find_interactable()
+	# --- footsteps make a little noise
+	var moving := Vector2(velocity.x, velocity.z).length()
+	if moving > 0.5:
+		step_t -= delta * moving
+		if step_t <= 0.0:
+			step_t = 1.6
+			Audio.sfx("step", -14 if not sprinting else -8, 0.2)
+			game.make_noise(global_position, 5.0 if sprinting else 2.0)
+	rig.animate(delta, moving / BASE_SPEED)
+	# --- needs
+	_tick_needs(delta)
+	# --- sync
+	sync_t -= delta
+	if sync_t <= 0.0:
+		sync_t = 0.05
+		Net.send_player_state({"p": global_position, "y": rotation.y, "m": moving / BASE_SPEED, "sw": rig.swing_t >= 0.0,
+			"ai": rig.aiming, "w": current_weapon_id(), "l": light_on, "sid": survivor_id, "d": dead})
+
+
+func _update_lights() -> void:
+	var dark := 1.0 - GameState.daylight()
+	lantern.light_energy = lerpf(lantern.light_energy, dark * 1.2, 0.05)
+	flashlight.visible = light_on
+
+
+func _find_interactable() -> void:
+	var best: Interactable = null
+	var best_d := INF
+	for n in get_tree().get_nodes_in_group("interactable"):
+		var it := n as Interactable
+		if it == null or not it.is_visible_in_tree():
+			continue
+		var d := global_position.distance_to(it.global_position)
+		if d < it.radius and d < best_d:
+			best = it
+			best_d = d
+	interact_target = best
+
+
+func _aim_assist(dir: Vector3, cone_deg: float, max_range: float) -> Vector3:
+	var best := Vector3.ZERO
+	var best_score := INF
+	for z in get_tree().get_nodes_in_group("damageable"):
+		var to: Vector3 = z.global_position - global_position
+		to.y = 0
+		var d := to.length()
+		if d > max_range or d < 0.1:
+			continue
+		var ang := rad_to_deg(dir.angle_to(to))
+		if ang < cone_deg and ang + d * 0.5 < best_score:
+			best_score = ang + d * 0.5
+			best = to.normalized()
+	return best
+
+
+# ================================================================== combat
+
+func _attack() -> void:
+	var w := weapon()
+	var s := state()
+	var fatigue_mult := 1.0 if float(s.get("fatigue", 0)) < 80 else 0.75
+	if w.has("ammo"):
+		var mags: Dictionary = s.get("mags", {})
+		var in_mag := int(mags.get(current_weapon_id(), 0))
+		if in_mag <= 0:
+			attack_cd = 0.4
+			Audio.sfx("ui_move", -4)
+			start_reload()
+			return
+		mags[current_weapon_id()] = in_mag - 1
+		attack_cd = 1.0 / float(w.get("rate", 1.0))
+		_fire(w)
+		return
+	var cost := float(w.get("stamina", 8))
+	if stamina < cost * 0.5:
+		attack_cd = 0.3
+		return
+	stamina -= cost
+	var rate := float(w.get("rate", 1.5)) * fatigue_mult * (0.85 + 0.05 * float(sdef.get("skills", {}).get("melee", 2)))
+	attack_cd = 1.0 / rate
+	rig.swing(min(0.55, 0.9 / rate))
+	Audio.sfx("swing", -6)
+	game.make_noise(global_position, float(w.get("noise", 2)) * 2.0)
+	# resolve the hit slightly into the swing
+	var tw := create_tween()
+	tw.tween_interval(min(0.18, 0.4 / rate))
+	tw.tween_callback(_melee_hit.bind(w))
+
+
+func _melee_hit(w: Dictionary) -> void:
+	if dead:
+		return
+	var dmg := float(w.get("damage", 10)) * affinity() * (1.0 + 0.08 * float(sdef.get("skills", {}).get("melee", 2)))
+	var rng := float(w.get("range", 1.8))
+	var arc := float(w.get("arc", 90))
+	var fwd := -global_transform.basis.z
+	var hit_any := false
+	for z in get_tree().get_nodes_in_group("damageable"):
+		var to: Vector3 = z.global_position - global_position
+		to.y = 0
+		if to.length() > rng + 0.4:
+			continue
+		if rad_to_deg(fwd.angle_to(to)) > arc / 2.0:
+			continue
+		var crit := 1.0 if randf() > 0.1 else 1.8
+		Net.damage_zombie(z.name, dmg * crit, to, float(w.get("knockback", 1.0)))
+		game.play_fx("blood", z.global_position + Vector3(0, 1.2, 0), to, true)
+		hit_any = true
+	if hit_any:
+		Audio.sfx("hit", -2)
+		game.shake(0.15)
+		Settings.rumble(0.3, 0.2, 0.1)
+		_wear_weapon()
+
+
+func _fire(w: Dictionary) -> void:
+	var pellets := int(w.get("pellets", 1))
+	var spread := float(w.get("spread", 2)) / maxf(0.5, affinity()) * (0.6 if Input.is_action_pressed("aim") else 1.0)
+	spread *= 1.0 - 0.06 * float(sdef.get("skills", {}).get("shooting", 2))
+	var dmg := float(w.get("damage", 30)) * affinity() * (1.0 + 0.06 * float(sdef.get("skills", {}).get("shooting", 2)))
+	var origin := global_position + Vector3(0, 1.35, 0) - global_transform.basis.z * 0.5
+	var fwd := -global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	for i in pellets:
+		var dir := fwd.rotated(Vector3.UP, deg_to_rad(randf_range(-spread, spread)))
+		var to := origin + dir * float(w.get("range", 20))
+		var pierce := int(w.get("pierce", 1))
+		var exclude: Array[RID] = [get_rid()]
+		var end_point := to
+		while pierce > 0:
+			var q := PhysicsRayQueryParameters3D.create(origin, to, 1 | 4)
+			q.exclude = exclude
+			var res := space.intersect_ray(q)
+			if res.is_empty():
+				break
+			end_point = res["position"]
+			var col: Object = res["collider"]
+			if col and col.is_in_group("damageable"):
+				Net.damage_zombie(col.name, dmg, dir, float(w.get("knockback", 1.0)))
+				game.play_fx("blood", end_point, dir, true)
+				exclude.append(col.get_rid())
+				pierce -= 1
+			else:
+				game.play_fx("spark", end_point, dir, true)
+				break
+		game.play_fx("tracer", origin, end_point - origin, true)
+	var snd := "gunshot"
+	match w.get("model", ""):
+		"shotgun": snd = "shotgun"
+		"crossbow": snd = "bow"
+	Audio.sfx(snd, -3 if snd != "bow" else -6)
+	if snd != "bow":
+		game.play_fx("muzzle", origin, fwd, true)
+		game.shake(0.3 if snd == "shotgun" else 0.2)
+		Settings.rumble(0.5, 0.6, 0.15)
+	game.make_noise(global_position, float(w.get("noise", 25)))
+
+
+func start_reload() -> void:
+	var w := weapon()
+	if not w.has("ammo") or reload_t > 0.0:
+		return
+	var s := state()
+	var mags: Dictionary = s.get("mags", {})
+	var have := int(s.get("pack", {}).get(w["ammo"], 0))
+	if have <= 0 or int(mags.get(current_weapon_id(), 0)) >= int(w.get("mag", 1)):
+		if have <= 0:
+			GameState.notify.emit("No %s." % Content.item_name(w["ammo"]), "warn")
+		return
+	reload_t = float(w.get("reload", 2.0)) * float(sdef.get("trait", {}).get("reload_mult", 1.0))
+	Audio.sfx("hammer", -10)
+
+
+func _finish_reload() -> void:
+	var w := weapon()
+	if not w.has("ammo"):
+		return
+	var s := state()
+	var pack: Dictionary = s["pack"]
+	var mags: Dictionary = s["mags"]
+	var need := int(w.get("mag", 1)) - int(mags.get(current_weapon_id(), 0))
+	var take := mini(need, int(pack.get(w["ammo"], 0)))
+	pack[w["ammo"]] = int(pack.get(w["ammo"], 0)) - take
+	if pack[w["ammo"]] <= 0:
+		pack.erase(w["ammo"])
+	mags[current_weapon_id()] = int(mags.get(current_weapon_id(), 0)) + take
+	Audio.sfx("hammer", -6)
+
+
+func _wear_weapon() -> void:
+	var w := weapon()
+	var dmax := int(w.get("durability", -1))
+	if dmax <= 0:
+		return
+	var s := state()
+	var dur: Dictionary = s.get("durability", {})
+	var wid := current_weapon_id()
+	dur[wid] = int(dur.get(wid, dmax)) - 1
+	if dur[wid] <= 0:
+		var ws: Array = s["weapons"]
+		ws.erase(wid)
+		dur.erase(wid)
+		s["equipped"] = 0
+		GameState.notify.emit("Your %s broke!" % w.get("name", wid), "danger")
+		refresh_weapon()
+	elif dur[wid] == 10:
+		GameState.notify.emit("Your %s is about to break." % w.get("name", wid), "warn")
+
+
+func cycle_weapon(step: int) -> void:
+	var s := state()
+	var ws: Array = s.get("weapons", [])
+	if ws.size() <= 1:
+		return
+	s["equipped"] = posmod(int(s.get("equipped", 0)) + step, ws.size())
+	reload_t = 0.0
+	refresh_weapon()
+	Audio.ui("ui_move")
+
+
+func local_hit(amount: float, from: Vector3) -> void:
+	if dead or invuln > 0.0 or DevConsole.god:
+		return
+	var s := state()
+	s["hp"] = float(s.get("hp", max_hp)) - amount
+	rig.hit_react()
+	var away := global_position - from
+	away.y = 0
+	knock = away.normalized() * 4.0
+	game.shake(0.35)
+	game.damage_flash()
+	Settings.rumble(0.6, 0.9, 0.25)
+	Audio.sfx("hit", 0)
+	_cancel_search()
+	if float(s["hp"]) <= 0.0:
+		_die()
+
+
+func knockback(v: Vector3) -> void:
+	knock = v
+
+
+func explosion_hit(amount: float, from: Vector3) -> void:
+	local_hit(amount, from)
+
+
+func _die() -> void:
+	dead = true
+	rig.die()
+	state()["hp"] = 0.0
+	Net.send_player_state({"p": global_position, "y": rotation.y, "m": 0.0, "d": true, "sid": survivor_id})
+	died.emit()
+
+
+# ================================================================== needs & items
+
+func _tick_needs(delta: float) -> void:
+	needs_t += delta
+	if needs_t < 1.0:
+		return
+	var game_minutes := needs_t * float(Content.calendar()["minutes_per_real_second"])
+	needs_t = 0.0
+	var hours := game_minutes / 60.0
+	var s := state()
+	var sea := GameState.season()
+	var mods: Dictionary = sdef.get("trait", {})
+	s["hunger"] = clampf(float(s.get("hunger", 80)) - hours * 2.2 * float(sea.get("hunger_mult", 1.0)) * float(mods.get("hunger_rate", 1.0)), 0, 100)
+	s["thirst"] = clampf(float(s.get("thirst", 80)) - hours * 3.0 * float(sea.get("thirst_mult", 1.0)), 0, 100)
+	s["fatigue"] = clampf(float(s.get("fatigue", 10)) + hours * 2.4 * float(sea.get("fatigue_mult", 1.0)), 0, 100)
+	var cold := float(sea.get("cold_per_hour", 0.0))
+	if GameState.is_night():
+		cold *= 1.6
+	if GameState.weather in ["snow", "rain"]:
+		cold *= 1.3
+	elif GameState.weather == "blizzard":
+		cold *= 2.2
+	near_fire = game.near_heat(global_position)
+	if near_fire:
+		s["warmth"] = clampf(float(s.get("warmth", 100)) + hours * 40.0, 0, 100)
+	else:
+		s["warmth"] = clampf(float(s.get("warmth", 100)) - hours * cold + (hours * 3.0 if cold <= 0.5 else 0.0), 0, 100)
+	var hurt := 0.0
+	if s["hunger"] <= 0:
+		hurt += 3.0 * hours
+	if s["thirst"] <= 0:
+		hurt += 5.0 * hours
+	if s["warmth"] <= 0:
+		hurt += 6.0 * hours
+	if s["fatigue"] >= 100:
+		hurt += 1.0 * hours
+	if hurt > 0.0:
+		s["hp"] = float(s.get("hp", max_hp)) - hurt
+		if float(s["hp"]) <= 0:
+			_die()
+	elif s["hunger"] > 50 and s["thirst"] > 50:
+		s["hp"] = min(max_hp, float(s.get("hp", max_hp)) + hours * 1.5)
+	if not Net.is_host():
+		GameState.req("push_survivor", [survivor_id, s])
+
+
+func pack_weight() -> float:
+	var w := 0.0
+	for it in state().get("pack", {}).keys():
+		w += float(Content.item(it).get("weight", 0.5)) * int(state()["pack"][it])
+	return w
+
+
+func pack_capacity() -> float:
+	return PACK_BASE + 3.0 * float(sdef.get("skills", {}).get("scavenging", 2))
+
+
+func add_to_pack(item: String, count: int) -> int:
+	## returns how many fit
+	var def := Content.item(item)
+	var s := state()
+	if def.get("category") == "weapon":
+		var ws: Array = s.get("weapons", [])
+		if ws.has(item):
+			s["pack"]["scrap"] = int(s["pack"].get("scrap", 0)) + 1
+			return 1
+		if ws.size() < 3:
+			ws.append(item)
+			s["mags"][item] = int(Content.weapon(item).get("mag", 0))
+			refresh_weapon()
+			return 1
+		s["pack"][item] = int(s["pack"].get(item, 0)) + 1  # stored as an item, deposit at home
+		return 1
+	var unit := float(def.get("weight", 0.5))
+	var free := pack_capacity() - pack_weight()
+	var fit := count if unit <= 0.0 else mini(count, int(floor(free / unit)))
+	if fit > 0:
+		s["pack"][item] = int(s["pack"].get(item, 0)) + fit
+	return fit
+
+
+func use_item(item: String) -> bool:
+	var s := state()
+	var pack: Dictionary = s.get("pack", {})
+	if int(pack.get(item, 0)) <= 0:
+		return false
+	var def := Content.item(item)
+	if not def.get("category") in ["food", "drink", "medical"]:
+		return false
+	pack[item] = int(pack[item]) - 1
+	if pack[item] <= 0:
+		pack.erase(item)
+	GameState.apply_consumable(survivor_id, item)
+	Audio.sfx("drink" if def.get("category") == "drink" else "eat", -4)
+	GameState.notify.emit("Used %s" % def.get("name", item), "item")
+	return true
+
+
+func quick_use() -> void:
+	## Eat/drink/heal whatever is most needed from the backpack.
+	var s := state()
+	var pack: Dictionary = s.get("pack", {})
+	var need := "health" if hp() < max_hp * 0.5 else ("thirst" if float(s.get("thirst", 100)) < float(s.get("hunger", 100)) else "hunger")
+	var best := ""
+	var best_v := 0.0
+	for it in pack.keys():
+		var v := float(Content.item(it).get(need, 0))
+		if v > best_v:
+			best_v = v
+			best = it
+	if best == "":
+		GameState.notify.emit("Nothing in your pack helps right now.", "warn")
+		return
+	use_item(best)
+
+
+# ================================================================== searching containers
+
+func begin_search(it: Interactable, seconds: float) -> void:
+	searching = it
+	searching_t = 0.0
+	set_meta("search_len", seconds)
+	game.make_noise(global_position, 3.0)
+
+
+func _tick_search(delta: float) -> void:
+	searching_t += delta
+	var length := float(get_meta("search_len", 2.0))
+	game.hud_progress(searching_t / length, "Searching...")
+	if searching_t >= length:
+		var it := searching
+		_cancel_search()
+		if it and is_instance_valid(it):
+			Net.request_loot(it.id)
+
+
+func _cancel_search() -> void:
+	searching_t = -1.0
+	searching = null
+	game.hud_progress(-1.0, "")
+
+
+# ================================================================== puppet
+
+func apply_net(st: Dictionary) -> void:
+	net_state = st
+	net_pos = st.get("p", net_pos)
+	net_yaw = float(st.get("y", net_yaw))
+	if st.get("sw", false) and rig.swing_t < 0.0:
+		rig.swing(0.4)
+	rig.aiming = st.get("ai", false)
+	light_on = st.get("l", false)
+	if st.has("w") and st["w"] != get_meta("w", ""):
+		set_meta("w", st["w"])
+		var w := Content.weapon(st["w"])
+		rig.set_weapon(w.get("model", "none"), w.has("ammo"))
+	if st.get("d", false) and not dead:
+		dead = true
+		rig.die()
+
+
+func _puppet(delta: float) -> void:
+	if net_pos == Vector3.ZERO:
+		return
+	global_position = global_position.lerp(net_pos, clampf(delta * 12.0, 0, 1))
+	rotation.y = lerp_angle(rotation.y, net_yaw, clampf(delta * 12.0, 0, 1))
+	rig.animate(delta, float(net_state.get("m", 0.0)))
+	flashlight.visible = light_on
+	lantern.light_energy = (1.0 - GameState.daylight()) * 1.0

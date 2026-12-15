@@ -1,0 +1,55 @@
+{
+  "areas": [
+    {"id": "homestead", "name": "Ashby Hollow Homestead", "kind": "homestead", "size": [110, 110], "seed": 77,
+     "music": "homestead", "night_music": "night", "ground": "farmland", "travel_minutes": 0,
+     "desc": "A drafty farmhouse on the edge of Wrenfield. Home, if we can hold it.",
+     "player_spawn": [0, 6], "arrive_at": [0, 20],
+     "palisade": {"center": [0, 2], "radius": 27, "gate_angle": 90, "gate_width": 7},
+     "plots": [
+       {"building": "farmhouse", "pos": [0, -8], "rot": 0},
+       {"building": "well", "pos": [8, 3], "rot": 0},
+       {"building": "garden", "pos": [-13, 5], "rot": 0},
+       {"building": "smokehouse", "pos": [15, -9], "rot": -20},
+       {"building": "woodshed", "pos": [-14, -11], "rot": 15},
+       {"building": "workshop", "pos": [17, 6], "rot": -90},
+       {"building": "infirmary", "pos": [-9, 16], "rot": 180},
+       {"building": "bunkhouse", "pos": [9, -20], "rot": 0},
+       {"building": "watchtower", "pos": [-19, -19], "rot": 45}
+     ],
+     "interactables": [
+       {"type": "plan_table", "pos": [3, -2.5], "label": "Planning Table"},
+       {"type": "stash", "pos": [-3, -2.5], "label": "Homestead Stash"},
+       {"type": "bed", "pos": [-5.5, -8], "label": "Sleep until dawn"},
+       {"type": "travel", "pos": [4, 23], "label": "Road to Wrenfield"},
+       {"type": "container", "id": "hs_shed", "kind": "crate", "pos": [-16, -6], "loot_table": "garage", "respawn_days": 0},
+       {"type": "container", "id": "hs_woodpile", "kind": "woodpile", "pos": [-30, -30], "loot_table": "woodpile", "respawn_days": 2},
+       {"type": "container", "id": "hs_orchard", "kind": "crate", "pos": [32, 28], "loot_table": "kitchen", "respawn_days": 4},
+       {"type": "note", "pos": [1, -2.2], "text": "Ma's note, pinned under a jar:\n\n'The dead don't sleep, but they slow in the cold. When the first snow comes we must have wood split and the larder full. Bring everyone home before the light goes. Always before the light goes.'"}
+     ],
+     "props": [
+       {"type": "road", "from": [0, 24], "to": [0, 60], "width": 4},
+       {"type": "road", "from": [0, 2], "to": [0, 24], "width": 3, "style": "dirt"},
+       {"type": "barn", "pos": [-30, 12], "rot": 80, "size": [10, 14]},
+       {"type": "fence", "from": [-50, 34], "to": [-8, 34]},
+       {"type": "fence", "from": [8, 34], "to": [50, 34]},
+       {"type": "graves", "pos": [24, -30], "count": 5, "rot": 10},
+       {"type": "scarecrow", "pos": [-22, 6]},
+       {"type": "hay", "pos": [-26, 3]}, {"type": "hay", "pos": [-27, 5.5]},
+       {"type": "fire_barrel", "pos": [2.5, 9]},
+       {"type": "lamp", "pos": [-2.5, 20]},
+       {"type": "crops", "pos": [-34, -10], "size": [14, 10]},
+       {"type": "crops", "pos": [36, 6], "size": [12, 16]},
+       {"type": "car", "pos": [-4, 40], "rot": 15, "wrecked": true},
+       {"type": "sign", "pos": [3.5, 28], "text": "ASHBY HOLLOW\nfresh eggs - honey"}
+     ],
+     "scatter": [
+       {"type": "tree", "count": 70, "min_r": 34, "max_r": 70},
+       {"type": "pine", "count": 50, "min_r": 40, "max_r": 75},
+       {"type": "rock", "count": 25, "min_r": 30, "max_r": 70},
+       {"type": "bush", "count": 40, "min_r": 29, "max_r": 70},
+       {"type": "grass", "count": 1, "density": 1.0}
+     ],
+     "spawns": [],
+     "night_raid": {"radius": 44, "base": 6, "per_day": 1.2, "types": {"walker": 8, "runner": 2, "bloater": 1, "brute": 0.3}}}
+  ]
+}

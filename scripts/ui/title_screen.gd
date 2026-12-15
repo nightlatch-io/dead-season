@@ -1,0 +1,141 @@
+class_name TitleScreen
+extends Node3D
+## Title: the homestead at dusk under a slowly circling camera, the logo,
+## and the main menu. Plays the epic overture.
+
+var camera: Camera3D
+var ui: CanvasLayer
+var menu: VBoxContainer
+var sub_layer: Control
+var t := 0.0
+var env_ctl: WorldEnv
+var post: ColorRect
+
+
+func _ready() -> void:
+	GameState.active = false
+	GameState.day = 1
+	GameState.minute = 18.4 * 60.0
+	GameState.weather = "fog"
+	GameState.buildings = {"farmhouse": {"level": 2, "target": 2}, "watchtower": {"level": 2, "target": 2}, "well": {"level": 1, "target": 1},
+		"garden": {"level": 2, "target": 2}, "smokehouse": {"level": 1, "target": 1}, "woodshed": {"level": 1, "target": 1},
+		"workshop": {"level": 0, "target": 1, "progress": 2, "hours": 8}, "infirmary": {"level": 0, "target": 0}, "bunkhouse": {"level": 0, "target": 0},
+		"palisade": {"level": 1, "target": 1}}
+	GameState.wall_hp = 400
+	env_ctl = WorldEnv.new()
+	add_child(env_ctl)
+	var b := AreaBuilder.new()
+	add_child(b.build(Content.get_entry("areas", "homestead")))
+	# a few of the dead at the treeline for mood
+	for i in 7:
+		var z := HumanoidRig.new()
+		add_child(z)
+		var e := Content.get_entry("enemies", ["walker", "walker", "runner", "bloater"][i % 4])
+		z.build(e.get("colors", {}), true, float(e.get("scale", 1.0)), i * 13)
+		var a := deg_to_rad(60 + i * 9)
+		z.position = Vector3(cos(a) * 36, 0, sin(a) * 36)
+		z.rotation.y = a + PI / 2 + PI
+		z.set_meta("idle", true)
+	camera = Camera3D.new()
+	camera.fov = 40
+	camera.far = 300
+	add_child(camera)
+	camera.current = true
+	var pl := CanvasLayer.new()
+	pl.layer = 1
+	add_child(pl)
+	post = ColorRect.new()
+	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/painterly_post.gdshader")
+	post.material = sm
+	pl.add_child(post)
+	_apply()
+	Settings.changed.connect(_apply)
+	_build_ui()
+	Audio.play_music("title", 2.0)
+
+
+func _apply() -> void:
+	Settings.apply_viewport(get_viewport())
+	var sm: ShaderMaterial = post.material
+	sm.set_shader_parameter("radius", [0, 2, 4][clampi(int(Settings.get_val("painterly", 1)), 0, 2)])
+	sm.set_shader_parameter("grain", float(Settings.get_val("film_grain", 0.35)))
+	sm.set_shader_parameter("vignette", float(Settings.get_val("vignette", 0.45)) + 0.15)
+
+
+func _process(delta: float) -> void:
+	t += delta
+	var a := t * 0.03 + 0.6
+	camera.position = Vector3(cos(a) * 46, 15 + sin(t * 0.07) * 2.0, sin(a) * 46)
+	camera.look_at(Vector3(0, 2.5, -2), Vector3.UP)
+	for c in get_children():
+		if c is HumanoidRig and c.has_meta("idle"):
+			c.animate(delta, 0.15)
+
+
+func _build_ui() -> void:
+	ui = CanvasLayer.new()
+	ui.layer = 10
+	add_child(ui)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.theme = UIKit.theme()
+	ui.add_child(root)
+	var shade := TextureRect.new()
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.85))
+	g.set_color(1, Color(0, 0, 0, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 64
+	gt.height = 64
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	shade.custom_minimum_size = Vector2(900, 0)
+	shade.size = Vector2(900, 1080)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	var col := VBoxContainer.new()
+	col.position = Vector2(90, 110)
+	col.add_theme_constant_override("separation", 10)
+	root.add_child(col)
+	var logo := UIKit.label("DEAD SEASON", 92, Color(0.82, 0.66, 0.36), UIKit.title_font)
+	logo.autowrap_mode = TextServer.AUTOWRAP_OFF
+	logo.add_theme_color_override("font_shadow_color", Color(0.25, 0.02, 0.0, 0.9))
+	logo.add_theme_constant_override("shadow_offset_x", 4)
+	logo.add_theme_constant_override("shadow_offset_y", 4)
+	logo.add_theme_constant_override("shadow_outline_size", 8)
+	col.add_child(logo)
+	var tag := UIKit.label("Hold the homestead. Survive the seasons. Take back Wrenfield.", 24, UIKit.PAPER)
+	tag.autowrap_mode = TextServer.AUTOWRAP_OFF
+	col.add_child(tag)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 40)
+	col.add_child(sp)
+	menu = VBoxContainer.new()
+	col.add_child(menu)
+	var latest := SaveSystem.latest_slot()
+	if latest != "":
+		menu.add_child(UIKit.button("Continue", func(): get_tree().get_first_node_in_group("main").load_and_start(latest), 380))
+	menu.add_child(UIKit.button("New Game", func(): _sub(NewGamePanel.new()), 380))
+	menu.add_child(UIKit.button("Load Game", func(): _sub(LoadPanel.new()), 380))
+	menu.add_child(UIKit.button("Join Co-op Game", func(): _sub(LobbyPanel.new()), 380))
+	menu.add_child(UIKit.button("Options", func(): _sub(OptionsPanel.new()), 380))
+	menu.add_child(UIKit.button("Mods & Developer Tools", func(): _sub(ModsPanel.new()), 380))
+	menu.add_child(UIKit.button("Quit", func(): get_tree().quit(), 380))
+	var ver := UIKit.label("v%s  ·  Godot %s  ·  %d mod(s) loaded%s" % [SaveSystem.GAME_VERSION, Engine.get_version_info()["string"], Content.loaded_mods.size(),
+		("  ·  %d content warning(s): see Mods & Developer Tools" % Content.errors.size()) if Content.errors.size() > 0 else ""], 15, UIKit.MUTED)
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	ver.position = Vector2(24, -36)
+	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
+	root.add_child(ver)
+	sub_layer = root
+	UIKit.focus_first(menu)
+
+
+func _sub(panel: Control) -> void:
+	sub_layer.add_child(panel)
+	panel.tree_exited.connect(func(): if is_inside_tree(): UIKit.focus_first(menu))

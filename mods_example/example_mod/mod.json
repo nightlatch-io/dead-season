@@ -1,0 +1,7 @@
+{
+  "name": "Example Mod: The Screamer",
+  "version": "1.0",
+  "author": "you",
+  "description": "Adds a hand warmer item and a new enemy, the Screamer, whose behavior lives in screamer.gd.",
+  "enabled": true
+}

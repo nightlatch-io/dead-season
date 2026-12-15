@@ -1,0 +1,1140 @@
+class_name Game
+extends Node3D
+## The play session: owns the current area, the camera, actors, effects,
+## night spawns and raids, and routes network traffic for the world.
+
+const CAM_PITCH := 46.0
+const CAM_YAW := 45.0
+
+var builder: AreaBuilder
+var area_def: Dictionary = {}
+var area_id := ""
+var area_node: Node3D
+var actors: Node3D
+var fx_root: Node3D
+var env_ctl: WorldEnv
+var cam_pivot: Node3D
+var camera: Camera3D
+var cam_dist := 27.0
+var shake_amt := 0.0
+var post: ColorRect
+var hud: HUD
+var menus: CanvasLayer
+var open_menu: Control
+var local_player: Player
+var players: Dictionary = {}      # peer -> Player
+var npcs: Dictionary = {}         # name -> Zombie/Follower
+var noises: Array = []            # [pos, radius, time]
+var nav_ready := false
+var _npc_counter := 0
+var _sync_t := 0.0
+var _spawn_t := 0.0
+var _nest_t: Dictionary = {}
+var raid_active := false
+var raid_remaining := 0
+var _raid_t := 0.0
+var _guard_t := 0.0
+var _damage_flash := 0.0
+var _arrive_msg := ""
+
+
+func _ready() -> void:
+	add_to_group("game_world")
+	name = "Game"
+	env_ctl = WorldEnv.new()
+	add_child(env_ctl)
+	actors = Node3D.new()
+	actors.name = "Actors"
+	add_child(actors)
+	fx_root = Node3D.new()
+	fx_root.name = "FX"
+	add_child(fx_root)
+	cam_pivot = Node3D.new()
+	add_child(cam_pivot)
+	camera = Camera3D.new()
+	camera.current = true
+	camera.far = 260
+	camera.near = 0.3
+	cam_pivot.add_child(camera)
+	_apply_camera()
+	var post_layer := CanvasLayer.new()
+	post_layer.layer = 1
+	add_child(post_layer)
+	post = ColorRect.new()
+	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/painterly_post.gdshader")
+	post.material = sm
+	post_layer.add_child(post)
+	hud = HUD.new()
+	hud.game = self
+	add_child(hud)
+	menus = CanvasLayer.new()
+	menus.layer = 20
+	menus.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(menus)
+	_apply_settings()
+	Settings.changed.connect(_apply_settings)
+	GameState.nightfall.connect(_on_nightfall)
+	GameState.dawn.connect(_on_dawn)
+	GameState.dusk_warning.connect(_on_dusk_warning)
+	GameState.buildings_changed.connect(_on_buildings_changed)
+	GameState.victory.connect(func(): hud.banner("WRENFIELD STANDS", "Every district has been reclaimed. The town is ours again.", 10.0))
+	GameState.season_changed.connect(func(s): hud.banner(s.get("name", "").to_upper(), s.get("desc", ""), 6.0))
+
+
+func _apply_settings() -> void:
+	Settings.apply_viewport(get_viewport())
+	var sm: ShaderMaterial = post.material
+	var mode := int(Settings.get_val("painterly", 1))
+	sm.set_shader_parameter("radius", [0, 2, 4][clampi(mode, 0, 2)])
+	sm.set_shader_parameter("grain", float(Settings.get_val("film_grain", 0.35)))
+	sm.set_shader_parameter("vignette", float(Settings.get_val("vignette", 0.45)))
+	camera.fov = float(Settings.get_val("fov", 34.0))
+
+
+func _apply_camera() -> void:
+	camera.position = Vector3(0, 0, cam_dist)
+	cam_pivot.rotation_degrees = Vector3(-CAM_PITCH, CAM_YAW, 0)
+
+
+func cam_yaw() -> float:
+	return deg_to_rad(CAM_YAW)
+
+
+# ====================================================================== session start
+
+## Single player / host: start in the saved or current area.
+func start_host() -> void:
+	var pl: Dictionary = SaveSystem.pending_load
+	var arrive := Vector2.INF
+	if pl.has("pos"):
+		arrive = Vector2(float(pl["pos"][0]), float(pl["pos"][1]))
+	load_area(GameState.current_area, arrive)
+	SaveSystem.pending_load = {}
+	if GameState.day == 1 and GameState.hour() < 9.0 and not pl.has("pos"):
+		# after the area title card has faded, so the two never overlap
+		get_tree().create_timer(5.5).timeout.connect(func():
+			if is_instance_valid(hud):
+				hud.banner("DEAD SEASON", "Autumn, day 1. Raise the walls. Fill the larder. Bring everyone home before dark.", 7.0))
+
+
+## Client: GameState was received from the host already.
+func start_client() -> void:
+	var snap: Dictionary = SaveSystem.pending_load.get("net_snapshot", {})
+	load_area(GameState.current_area, Vector2.INF)
+	for z in snap.get("npcs", []):
+		spawn_zombie_local(z[0], z[1], z[2])
+	for cid in snap.get("looted", []):
+		mark_container_visual(cid)
+	SaveSystem.pending_load = {}
+
+
+func net_snapshot() -> Dictionary:
+	var list := []
+	for n in npcs.keys():
+		var a: Node3D = npcs[n]
+		if is_instance_valid(a) and not a.is_dead():
+			var kind: String = ("follower:" + a.survivor_id) if a is Follower else a.enemy_id
+			list.append([n, kind, a.global_position])
+	var looted := []
+	for id in (builder.interactables.keys() if builder else []):
+		if builder.interactables[id].used:
+			looted.append(id)
+	return {"npcs": list, "looted": looted}
+
+
+func load_area(id: String, arrive: Vector2) -> void:
+	var def := Content.get_entry("areas", id)
+	if def.is_empty():
+		push_error("Unknown area " + id)
+		def = Content.get_entry("areas", "homestead")
+		id = "homestead"
+	hud.fade(1.0, 0.0)
+	# clear old
+	for a in actors.get_children():
+		a.queue_free()
+	players.clear()
+	npcs.clear()
+	local_player = null
+	if area_node:
+		area_node.queue_free()
+	raid_active = false
+	nav_ready = false
+	area_def = def
+	area_id = id
+	if Net.is_host():
+		GameState.visit_area(id)
+		Net.change_area(id, arrive)
+	GameState.current_area = id
+	builder = AreaBuilder.new()
+	area_node = builder.build(def)
+	add_child(area_node)
+	# looted containers / destroyed nests / rescued survivors
+	var st := GameState.area_state(id)
+	for iid in builder.interactables.keys():
+		var it: Interactable = builder.interactables[iid]
+		if it.kind == "container" and GameState.is_container_looted(id, iid, int(it.data.get("respawn_days", 3))):
+			it.set_used(true)
+		if it.kind == "rescue" and GameState.roster.has(it.data.get("survivor", "")):
+			it.queue_free()
+			builder.interactables.erase(iid)
+	for nid in builder.nests.keys():
+		if nid in st["nests"]:
+			builder.nests[nid].queue_free()
+	builder.nests = builder.nests.duplicate()
+	for nid in st["nests"]:
+		builder.nests.erase(nid)
+	_update_gate()
+	# navigation bake (synchronous: happens behind the loading fade)
+	var t0 := Time.get_ticks_msec()
+	builder.nav.bake_navigation_mesh(false)
+	nav_ready = true
+	print("[Game] %s built, navmesh baked in %d ms" % [id, Time.get_ticks_msec() - t0])
+	# players
+	var spawn: Vector2 = arrive if arrive != Vector2.INF else AreaBuilder._v2(def.get("arrive_at", def.get("player_spawn", [0, 0])))
+	var me := Net.my_id()
+	var sid: String = GameState.players.get(me, "")
+	if sid == "" or not GameState.roster.has(sid) or not GameState.roster[sid]["alive"]:
+		sid = _first_free_survivor(me)
+		GameState.req("claim_survivor", [me, sid])
+		GameState.players[me] = sid
+	local_player = _spawn_player(me, sid, true, spawn)
+	local_player.died.connect(_on_local_died)
+	env_ctl.follow = local_player
+	for peer in Net.peers.keys():
+		var psid: String = GameState.players.get(peer, "")
+		if psid != "":
+			_spawn_player(peer, psid, false, spawn + Vector2(2, 0))
+	# host: enemies and followers
+	if Net.is_host():
+		_spawn_area_enemies()
+		var slot := 0
+		for fid in GameState.followers_for(1):
+			_spawn_follower(fid, local_player, spawn + Vector2(-2 + slot * 4, 2), slot)
+			slot += 1
+		if GameState.is_night() and def.get("kind") == "homestead":
+			_start_raid()
+	# music
+	_update_music(true)
+	hud.area_title(def.get("name", id), def.get("desc", ""))
+	hud.fade(0.0, 1.2)
+	cam_pivot.global_position = local_player.global_position
+	if Net.is_host():
+		if def.get("kind") == "homestead":
+			_auto_deposit()
+			SaveSystem.autosave("arrived home")
+		else:
+			SaveSystem.autosave("entered " + id)
+
+
+func _first_free_survivor(peer: int) -> String:
+	for sid in GameState.living_survivors():
+		var owner := GameState.survivor_controlled_by(sid)
+		if owner == 0 or owner == peer:
+			return sid
+	var alive := GameState.living_survivors()
+	return alive[0] if not alive.is_empty() else ""
+
+
+func _spawn_player(peer: int, sid: String, local: bool, at: Vector2) -> Player:
+	var p := Player.new()
+	actors.add_child(p)
+	p.setup(self, peer, sid, local)
+	p.global_position = Vector3(at.x, 0.1, at.y)
+	players[peer] = p
+	return p
+
+
+func _spawn_follower(sid: String, leader: Node3D, at: Vector2, slot: int) -> void:
+	var n := "F_" + sid
+	var f := Follower.new()
+	f.name = n
+	actors.add_child(f)
+	f.setup(self, sid, leader, Net.is_host(), slot)
+	f.global_position = Vector3(at.x, 0.1, at.y)
+	npcs[n] = f
+	if Net.is_host():
+		Net.zombie_spawned(n, "follower:" + sid, f.global_position)
+
+
+func _spawn_area_enemies() -> void:
+	var st := GameState.area_state(area_id)
+	var mult := 0.25 if st["reclaimed"] else 1.0
+	var r := RandomNumberGenerator.new()
+	r.randomize()
+	for s in area_def.get("spawns", []):
+		if s.get("night_only", false) and not GameState.is_night():
+			continue
+		var n := int(round(float(s.get("count", 1)) * mult * (1.0 + 0.05 * GameState.day)))
+		for i in n:
+			var a := r.randf() * TAU
+			var rr := sqrt(r.randf()) * float(s.get("radius", 10))
+			var p := AreaBuilder._v3(s.get("pos", [0, 0])) + Vector3(cos(a), 0, sin(a)) * rr
+			if local_player and p.distance_to(local_player.global_position) < 14:
+				continue
+			spawn_zombie(s["enemy"], p)
+
+
+func spawn_zombie(enemy_id: String, pos: Vector3, raid := false) -> Zombie:
+	if Content.get_entry("enemies", enemy_id).is_empty():
+		return null
+	_npc_counter += 1
+	var n := "Z%d" % _npc_counter
+	var z := spawn_zombie_local(n, enemy_id, pos)
+	if z:
+		z.raid = raid
+		Net.zombie_spawned(n, enemy_id, pos)
+	return z
+
+
+func spawn_zombie_local(n: String, kind: String, pos: Vector3) -> Node3D:
+	if npcs.has(n):
+		return npcs[n]
+	if kind.begins_with("follower:"):
+		var f := Follower.new()
+		f.name = n
+		actors.add_child(f)
+		f.setup(self, kind.trim_prefix("follower:"), null, false, 0)
+		f.global_position = pos
+		f.net_pos = pos
+		npcs[n] = f
+		return f
+	var z := Zombie.new()
+	z.name = n
+	actors.add_child(z)
+	z.global_position = pos
+	z.setup(self, kind, Net.is_host())
+	z.home = pos
+	z.net_pos = pos
+	z.rotation.y = randf() * TAU
+	npcs[n] = z
+	return z
+
+
+# ====================================================================== frame
+
+func _process(delta: float) -> void:
+	if local_player and is_instance_valid(local_player):
+		var target := local_player.global_position + Vector3(0, 0.8, 0)
+		cam_pivot.global_position = cam_pivot.global_position.lerp(target, clampf(delta * 6.0, 0, 1))
+	if not ui_blocking():
+		var z_in := Input.is_action_just_pressed("zoom_in")
+		var z_out := Input.is_action_just_pressed("zoom_out")
+		if Settings.get_val("invert_zoom", false):
+			var tmp := z_in
+			z_in = z_out
+			z_out = tmp
+		if z_in:
+			cam_dist = clampf(cam_dist - 3.0, 12.0, 38.0)
+		if z_out:
+			cam_dist = clampf(cam_dist + 3.0, 12.0, 38.0)
+	camera.position = camera.position.lerp(Vector3(0, 0, cam_dist), clampf(delta * 5.0, 0, 1))
+	if shake_amt > 0.0 and Settings.get_val("camera_shake", true):
+		camera.h_offset = randf_range(-1, 1) * shake_amt * 0.3
+		camera.v_offset = randf_range(-1, 1) * shake_amt * 0.3
+		shake_amt = move_toward(shake_amt, 0.0, delta * 2.5)
+	else:
+		camera.h_offset = 0
+		camera.v_offset = 0
+	_damage_flash = move_toward(_damage_flash, 0.0, delta * 2.0)
+	var sm: ShaderMaterial = post.material
+	sm.set_shader_parameter("damage_flash", _damage_flash)
+	var cold := 0.0
+	if local_player:
+		cold = clampf(1.0 - float(local_player.state().get("warmth", 100)) / 50.0, 0, 1)
+	sm.set_shader_parameter("cold", cold)
+	_update_roofs()
+	# noises fade
+	var now := Time.get_ticks_msec() / 1000.0
+	noises = noises.filter(func(n): return now - float(n[2]) < 1.5)
+	if Net.is_host():
+		_host_tick(delta)
+	_update_music(false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") and open_menu == null:
+		open_pause()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("inventory") and open_menu == null and local_player and not local_player.dead:
+		show_menu(InventoryMenu.new())
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("journal") and open_menu == null:
+		show_menu(JournalMenu.new())
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("quicksave") and Net.is_host():
+		SaveSystem.save_game("quicksave")
+	elif event.is_action_pressed("quickload") and Net.is_host() and not Net.is_online():
+		var main := get_tree().get_first_node_in_group("main")
+		if main and SaveSystem.read_meta("quicksave").size() > 0:
+			main.load_and_start("quicksave")
+
+
+func _update_roofs() -> void:
+	if local_player == null:
+		return
+	var p := local_player.global_position
+	for r in get_tree().get_nodes_in_group("roof"):
+		var parent: Node3D = r.get_parent()
+		var lp := parent.to_local(p)
+		var half: Vector2 = r.get_meta("half", Vector2(5, 5))
+		r.visible = not (absf(lp.x) < half.x + 0.3 and absf(lp.z) < half.y + 0.3)
+
+
+func _update_music(force: bool) -> void:
+	if area_def.is_empty():
+		return
+	var track: String = area_def.get("music", "town")
+	if GameState.is_night() and (raid_active or area_def.get("kind") != "homestead"):
+		track = area_def.get("night_music", "night")
+	elif GameState.is_night():
+		track = "night"
+	if force or Audio.current != track:
+		Audio.play_music(track, 3.0)
+
+
+func _host_tick(delta: float) -> void:
+	# sync NPC positions
+	_sync_t -= delta
+	if _sync_t <= 0.0 and Net.is_online():
+		_sync_t = 0.08
+		var data := []
+		for n in npcs.keys():
+			var a: Node3D = npcs[n]
+			if is_instance_valid(a) and not a.is_dead():
+				data.append([n, a.global_position, a.rotation.y, a.sync_anim()])
+		Net.zombies_sync(data)
+	# night spawns in districts
+	var night := GameState.is_night()
+	if area_def.get("kind") == "district":
+		var ns: Dictionary = area_def.get("night_spawns", {})
+		if night and not ns.is_empty():
+			_spawn_t -= delta
+			if _spawn_t <= 0.0:
+				var reclaimed: bool = GameState.area_state(area_id)["reclaimed"]
+				_spawn_t = float(ns.get("interval", 8)) * (2.0 if reclaimed else 1.0)
+				if get_tree().get_nodes_in_group("zombies").size() < int(ns.get("max_alive", 30)):
+					var e := _weighted(ns.get("types", {"walker": 1}))
+					var p := _offscreen_point(26, 36)
+					if p != Vector3.INF:
+						var z := spawn_zombie(e, p)
+						if z and local_player:
+							z.alert_to(local_player.global_position)
+		# nests keep breeding while players are near
+		for nid in builder.nests.keys():
+			var it: Interactable = builder.nests[nid]
+			if not is_instance_valid(it):
+				continue
+			var d := _nearest_player_dist(it.global_position)
+			if d < 35.0:
+				_nest_t[nid] = float(_nest_t.get(nid, 5.0)) - delta
+				if _nest_t[nid] <= 0.0:
+					_nest_t[nid] = float(it.data.get("interval", 20)) * (0.6 if night else 1.0)
+					if get_tree().get_nodes_in_group("zombies").size() < 40:
+						var e := _weighted(it.data.get("spawn", {"walker": 1}))
+						var z := spawn_zombie(e, it.global_position + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+						if z and local_player:
+							z.alert_to(local_player.global_position)
+	# raids on the homestead
+	if raid_active:
+		_raid_t -= delta
+		if raid_remaining > 0 and _raid_t <= 0.0:
+			_raid_t = 22.0
+			var c := homestead_center()
+			var wave := mini(raid_remaining, randi_range(3, 6))
+			raid_remaining -= wave
+			var nr: Dictionary = area_def.get("night_raid", {})
+			var a0 := randf() * TAU
+			for i in wave:
+				var a := a0 + randf_range(-0.5, 0.5)
+				var p := c + Vector3(cos(a), 0, sin(a)) * float(nr.get("radius", 44))
+				spawn_zombie(_weighted(nr.get("types", {"walker": 1})), p, true)
+			hud.toast("The dead are at the walls!", "danger")
+			Audio.sfx("bell", -8)
+		_guard_t -= delta
+		var guards := mini(GameState._count_job("guard") if GameState.bonus("guard_slots") > 0 else 0, int(GameState.bonus("guard_slots")))
+		if guards > 0 and _guard_t <= 0.0:
+			_guard_t = 4.0 / guards
+			_guard_shot()
+		if raid_remaining <= 0 and get_tree().get_nodes_in_group("zombies").filter(func(z): return z.raid).is_empty():
+			raid_active = false
+			GameState.raid_fought = true
+			hud.banner("THE WALLS HELD", "The raid is broken. Rest while you can.", 5.0)
+			_update_gate()
+
+
+func _weighted(table: Dictionary) -> String:
+	var total := 0.0
+	for k in table.keys():
+		total += float(table[k])
+	var r := randf() * total
+	for k in table.keys():
+		r -= float(table[k])
+		if r <= 0.0:
+			return k
+	return table.keys()[0]
+
+
+func _offscreen_point(min_d: float, max_d: float) -> Vector3:
+	if local_player == null:
+		return Vector3.INF
+	var half: Array = area_def.get("size", [100, 100])
+	for i in 12:
+		var a := randf() * TAU
+		var p := local_player.global_position + Vector3(cos(a), 0, sin(a)) * randf_range(min_d, max_d)
+		if absf(p.x) < float(half[0]) / 2 - 2 and absf(p.z) < float(half[1]) / 2 - 2:
+			p.y = 0.1
+			return p
+	return Vector3.INF
+
+
+func _nearest_player_dist(p: Vector3) -> float:
+	var best := INF
+	for pl in players.values():
+		if is_instance_valid(pl):
+			best = minf(best, p.distance_to(pl.global_position))
+	return best
+
+
+func _guard_shot() -> void:
+	if not builder.plots.has("watchtower"):
+		return
+	var tower: Vector3 = builder.plots["watchtower"].global_position + Vector3(0, 6, 0)
+	var best: Zombie = null
+	var bd := 40.0
+	for z in get_tree().get_nodes_in_group("zombies"):
+		var d := tower.distance_to(z.global_position)
+		if d < bd:
+			bd = d
+			best = z
+	if best:
+		play_fx("tracer", tower, best.global_position + Vector3(0, 1.2, 0) - tower, true)
+		Audio.sfx_at("gunshot", tower, -2, self)
+		damage_zombie_host(best.name, 45.0, best.global_position - tower, 1.5, 0)
+
+
+# ====================================================================== night & day
+
+func _on_dusk_warning() -> void:
+	Audio.sfx("bell", -2, 0.0)
+	if area_def.get("kind") != "homestead":
+		hud.banner("DUSK APPROACHES", "The bell tolls. Get everyone home before dark.", 6.0)
+	else:
+		hud.banner("DUSK APPROACHES", "Close the gate. Man the walls.", 5.0)
+
+
+func _on_nightfall() -> void:
+	_update_gate()
+	_update_music(true)
+	if area_def.get("kind") == "homestead":
+		if Net.is_host():
+			_start_raid()
+	else:
+		hud.banner("NIGHT HAS FALLEN", "You are far from home. They are faster in the dark.", 6.0)
+		if Net.is_host():
+			_spawn_area_enemies_night_only()
+
+
+func _spawn_area_enemies_night_only() -> void:
+	for s in area_def.get("spawns", []):
+		if s.get("night_only", false):
+			for i in int(s.get("count", 1)):
+				var a := randf() * TAU
+				spawn_zombie(s["enemy"], AreaBuilder._v3(s.get("pos", [0, 0])) + Vector3(cos(a), 0, sin(a)) * randf() * float(s.get("radius", 5)))
+
+
+func _start_raid() -> void:
+	if raid_active or area_def.get("kind") != "homestead":
+		return
+	raid_active = true
+	raid_remaining = int(round(GameState.raid_threat()))
+	_raid_t = 8.0
+	_guard_t = 3.0
+
+
+func _on_dawn(report: Dictionary) -> void:
+	_update_gate()
+	_update_music(true)
+	if raid_active:
+		raid_active = false
+		GameState.raid_fought = true
+	for z in get_tree().get_nodes_in_group("zombies"):
+		if z.raid and Net.is_host():
+			# the survivors of the raid shamble back into the woods
+			z.raid = false
+	hud.dawn_report(report)
+	if area_def.get("kind") == "homestead" and Net.is_host():
+		SaveSystem.autosave("dawn")
+
+
+func _update_gate() -> void:
+	if builder == null or builder.palisade == null or not is_instance_valid(builder.palisade):
+		return
+	var gate := builder.palisade.get_node_or_null("Gate")
+	if gate == null:
+		return
+	var closed := GameState.is_night() and GameState.wall_hp > 0.0
+	var shape: CollisionShape3D = gate.get_node("Shape")
+	shape.set_deferred("disabled", not closed)
+	for side in [-1, 1]:
+		var door: Node3D = gate.get_node("Door%d" % side)
+		var tw := create_tween()
+		tw.tween_property(door, "rotation:y", 0.0 if closed else deg_to_rad(80.0 * side), 1.2)
+
+
+func _on_buildings_changed() -> void:
+	if builder == null or area_def.get("kind") != "homestead":
+		return
+	for id in builder.plots.keys():
+		var b: Dictionary = GameState.buildings.get(id, {})
+		var key := "%d/%d" % [b.get("level", 0), b.get("target", 0)]
+		if builder.plots[id].get_meta("key", "") != key:
+			builder.plots[id].set_meta("key", key)
+			builder.refresh_plot(id)
+	var pkey := "%d/%s" % [GameState.building_level("palisade"), str(GameState.wall_hp <= 0.0)]
+	if get_meta("pal_key", "") != pkey:
+		set_meta("pal_key", pkey)
+		builder.build_palisade()
+		_update_gate()
+
+
+# ====================================================================== interaction
+
+func on_interact(it: Interactable, player: Player) -> void:
+	match it.kind:
+		"container":
+			if it.used:
+				hud.toast("Already searched.", "info")
+				return
+			var secs := 2.2 * float(player.sdef.get("trait", {}).get("search_mult", 1.0)) * (1.0 - 0.06 * float(player.sdef.get("skills", {}).get("scavenging", 2)))
+			player.begin_search(it, secs)
+		"note":
+			show_menu(NoteView.new(it.data.get("text", "")))
+		"plan_table":
+			show_menu(HomesteadMenu.new())
+		"stash":
+			show_menu(StashMenu.new())
+		"bed":
+			_try_sleep()
+		"travel":
+			if not Net.is_host():
+				hud.toast("The host leads the way on the road.", "info")
+				return
+			if area_def.get("kind") == "homestead":
+				show_menu(TravelMenu.new())
+			else:
+				travel_to("homestead")
+		"rescue":
+			var sid: String = it.data.get("survivor", "")
+			GameState.req("rescue_survivor", [sid, area_id])
+			Audio.sfx("pickup", 0)
+			var sd := Content.get_entry("survivors", sid)
+			show_menu(NoteView.new("[b]%s[/b]\n\n%s\n\n\"I thought nobody was left. Lead the way, I'll make for your homestead.\"\n\n[i]%s will be waiting at the homestead. Trait: %s - %s[/i]" % [
+				sd.get("name", sid), sd.get("bio", ""), sd.get("name", sid), sd.get("trait", {}).get("name", ""), sd.get("trait", {}).get("desc", "")]))
+			it.queue_free()
+			builder.interactables.erase(it.id)
+
+
+func travel_to(dest: String) -> void:
+	var def := Content.get_entry("areas", dest)
+	var minutes := float(def.get("travel_minutes", 40)) if dest != "homestead" else float(area_def.get("travel_minutes", 40))
+	hud.fade(1.0, 0.8)
+	await get_tree().create_timer(0.9).timeout
+	GameState.advance_minutes(minutes)
+	load_area(dest, Vector2.INF)
+	var h := int(minutes / 60)
+	var m := int(minutes) % 60
+	hud.toast("The road took %s." % ("%dh %02dm" % [h, m] if h > 0 else "%d minutes" % m), "info")
+
+
+func _try_sleep() -> void:
+	var s := local_player.state()
+	var h := GameState.hour()
+	var night := GameState.is_night() or h >= 20.0
+	if not night and float(s.get("fatigue", 0)) < 60.0:
+		hud.toast("You're not tired enough to sleep. (Sleep at night, or when exhausted.)", "info")
+		return
+	if not Net.is_host():
+		hud.toast("The host decides when the homestead sleeps.", "info")
+		return
+	if raid_active and get_tree().get_nodes_in_group("zombies").size() > 0:
+		hud.toast("You can't sleep with the dead at the walls!", "warn")
+		return
+	hud.fade(1.0, 1.2)
+	await get_tree().create_timer(1.3).timeout
+	var minutes: float
+	if night:
+		var dawn_h := float(GameState.season().get("dawn", 6.0))
+		var target := dawn_h * 60.0 + 5.0
+		minutes = (target - GameState.minute) if GameState.minute < target else (1440.0 - GameState.minute + target)
+	else:
+		minutes = 240.0
+	# clear any raid remnants; the night resolves off-screen with you at the walls
+	for z in get_tree().get_nodes_in_group("zombies"):
+		npcs.erase(z.name)
+		Net.zombie_died(z.name, z.global_position)
+		z.queue_free()
+	raid_active = false
+	GameState.sleep_defenders = players.size()
+	for pl in players.values():
+		var st: Dictionary = pl.state()
+		st["fatigue"] = max(0.0, float(st.get("fatigue", 0)) - minutes / 60.0 * 12.0)
+		st["hunger"] = max(0.0, float(st.get("hunger", 80)) - minutes / 60.0 * 1.2)
+		st["thirst"] = max(0.0, float(st.get("thirst", 80)) - minutes / 60.0 * 1.6)
+		st["warmth"] = 100.0
+	GameState.advance_minutes(minutes)
+	GameState.sleep_defenders = 0
+	hud.fade(0.0, 1.5)
+	Net.broadcast_state(GameState.to_dict())
+
+
+func _auto_deposit() -> void:
+	if local_player == null:
+		return
+	var pack: Dictionary = local_player.state().get("pack", {})
+	var dep := {}
+	for it in pack.keys():
+		var cat: String = Content.item(it).get("category", "")
+		if cat in ["material", "fuel", "misc", "weapon"] or (cat == "food" and int(pack[it]) > 3):
+			var keep := 2 if cat == "food" else 0
+			dep[it] = int(pack[it]) - keep
+	for it in dep.keys():
+		pack[it] = int(pack[it]) - int(dep[it])
+		if pack[it] <= 0:
+			pack.erase(it)
+	if not dep.is_empty():
+		GameState.req("deposit_pack", [local_player.survivor_id, dep])
+
+
+# ====================================================================== loot
+
+func host_open_container(cid: String, peer: int) -> void:
+	var it: Interactable = builder.interactables.get(cid)
+	if it == null or it.used:
+		Net.send_loot(peer, cid, {})
+		return
+	var items: Dictionary = it.get_meta("items") if it.has_meta("items") else roll_loot(it.data.get("loot_table", ""))
+	it.set_used(true)
+	GameState.mark_container_looted(area_id, cid)
+	Net.container_looted(cid)
+	Net.send_loot(peer, cid, items)
+
+
+static func roll_loot(table_id: String) -> Dictionary:
+	var t := Content.get_entry("loot_tables", table_id)
+	var out := {}
+	if t.is_empty() or randf() < float(t.get("empty_chance", 0.0)):
+		return out
+	var rolls: Array = t.get("rolls", [1, 2])
+	var entries: Array = t.get("entries", [])
+	var total := 0.0
+	for e in entries:
+		total += float(e.get("weight", 1))
+	for i in randi_range(int(rolls[0]), int(rolls[1])):
+		var r := randf() * total
+		for e in entries:
+			r -= float(e.get("weight", 1))
+			if r <= 0.0:
+				var n := randi_range(int(e.get("min", 1)), int(e.get("max", e.get("min", 1))))
+				out[e["item"]] = int(out.get(e["item"], 0)) + n
+				break
+	return out
+
+
+func receive_loot(cid: String, items: Dictionary) -> void:
+	if local_player == null:
+		return
+	if items.is_empty():
+		hud.toast("Nothing useful.", "info")
+		mark_container_visual(cid)
+		return
+	var lines := []
+	var left := {}
+	for it in items.keys():
+		var got := local_player.add_to_pack(it, int(items[it]))
+		lines.append(UIKit.item_line(it, got))
+		if got < int(items[it]):
+			left[it] = int(items[it]) - got
+		GameState.stats["items_found"] = int(GameState.stats.get("items_found", 0)) + got
+	Audio.sfx("pickup", -2)
+	hud.loot_popup(lines, left)
+	mark_container_visual(cid)
+
+
+func mark_container_visual(cid: String) -> void:
+	if builder and builder.interactables.has(cid):
+		builder.interactables[cid].set_used(true)
+
+
+# ====================================================================== combat routing
+
+func get_targets() -> Array:
+	var out := []
+	for p in players.values():
+		if is_instance_valid(p) and not p.dead:
+			out.append(p)
+	for n in npcs.values():
+		if n is Follower and is_instance_valid(n) and not n.dead:
+			out.append(n)
+	return out
+
+
+func zombie_hits(z: Node3D, target: Node3D, dmg: float) -> void:
+	var mult := 1.0 + 0.03 * GameState.day
+	if target is Player:
+		Net.hit_player(target.peer_id, dmg * mult, z.global_position)
+	elif target is Follower:
+		target.take_damage(dmg * mult, z.global_position)
+	if near_local(z.global_position, 25):
+		Audio.sfx_at("hit", target.global_position, -4, self)
+
+
+func local_player_hit(amount: float, from: Vector3) -> void:
+	if local_player:
+		local_player.local_hit(amount, from)
+
+
+func damage_zombie_host(n: String, amount: float, dir: Vector3, knock: float, from_peer: int) -> void:
+	if n.begins_with("nest_"):
+		_damage_nest(n, amount)
+		return
+	var z: Node = npcs.get(n)
+	if z == null or not is_instance_valid(z) or not (z is Zombie):
+		return
+	if z.take_hit(amount, dir, knock):
+		_kill(z)
+
+
+func _damage_nest(body_name: String, amount: float) -> void:
+	for nid in builder.nests.keys():
+		var it: Interactable = builder.nests[nid]
+		if not is_instance_valid(it):
+			continue
+		var body := it.get_node_or_null(body_name)
+		if body == null:
+			continue
+		var hp := float(body.get_meta("hp")) - amount
+		body.set_meta("hp", hp)
+		hud.toast("Nest: %d%%" % int(max(0, hp) / float(body.get_meta("max_hp")) * 100), "info")
+		if hp <= 0:
+			play_fx("burn", it.global_position, Vector3.UP, true)
+			GameState.destroy_nest(area_id, nid)
+			builder.nests.erase(nid)
+			it.queue_free()
+		return
+
+
+func _kill(z: Zombie) -> void:
+	var pos := z.global_position
+	GameState.register_kill(z.enemy_id)
+	Net.zombie_died(z.name, pos)
+	kill_zombie_local(z.name, pos)
+	# pockets
+	if randf() < float(z.def.get("loot_chance", 0.0)) and z.def.has("loot_table"):
+		var items := roll_loot(z.def["loot_table"])
+		if not items.is_empty():
+			_drop_bag(pos, items)
+
+
+func kill_zombie_local(n: String, pos: Vector3) -> void:
+	var z: Node = npcs.get(n)
+	npcs.erase(n)
+	if z and is_instance_valid(z) and z.has_method("die"):
+		z.die()
+	if near_local(pos, 30):
+		Audio.sfx_at("zombie_die", pos, -4, self)
+
+
+func npc_died(n: String) -> void:
+	npcs.erase(n)
+
+
+func _drop_bag(pos: Vector3, items: Dictionary) -> void:
+	# a dropped bag is a one-off container
+	_npc_counter += 1
+	var d := {"type": "container", "id": "drop_%d" % _npc_counter, "kind": "bag", "pos": [pos.x, pos.z], "loot_table": ""}
+	var it := Interactable.new()
+	it.setup(d)
+	it.set_meta("items", items)
+	it.add_child(Props.container("bag"))
+	area_node.add_child(it)
+	it.global_position = pos
+	builder.interactables[it.id] = it
+
+
+func explode(pos: Vector3, radius: float, dmg: float) -> void:
+	play_fx("rot", pos, Vector3.UP, true)
+	for p in players.values():
+		if is_instance_valid(p) and p.global_position.distance_to(pos) < radius:
+			Net.hit_player(p.peer_id, dmg, pos)
+	for n in npcs.values():
+		if is_instance_valid(n) and n.global_position.distance_to(pos) < radius:
+			if n is Follower:
+				n.take_damage(dmg, pos)
+			elif n is Zombie and not n.is_dead():
+				damage_zombie_host(n.name, dmg * 0.5, n.global_position - pos, 3.0, 0)
+
+
+func _on_local_died() -> void:
+	GameState.req("push_survivor", [local_player.survivor_id, local_player.state()])
+	if Net.is_host():
+		GameState.survivor_died(local_player.survivor_id)
+	else:
+		GameState.req("push_survivor", [local_player.survivor_id, {"alive": false, "hp": 0.0, "job": "dead"}])
+	await get_tree().create_timer(2.5).timeout
+	show_menu(DeathScreen.new())
+
+
+func respawn_as(sid: String) -> void:
+	GameState.req("claim_survivor", [Net.my_id(), sid])
+	GameState.players[Net.my_id()] = sid
+	if Net.is_host() and not Net.is_online():
+		GameState.advance_minutes(180)
+		load_area("homestead", Vector2.INF)
+	else:
+		var pos := local_player.global_position if local_player else Vector3.ZERO
+		if local_player:
+			local_player.queue_free()
+		players.erase(Net.my_id())
+		local_player = _spawn_player(Net.my_id(), sid, true, AreaBuilder._v2(area_def.get("arrive_at", [0, 0])))
+		local_player.died.connect(_on_local_died)
+		env_ctl.follow = local_player
+
+
+# ====================================================================== network glue
+
+func apply_remote_player(peer: int, st: Dictionary) -> void:
+	var p: Player = players.get(peer)
+	var sid: String = st.get("sid", "")
+	if p == null or not is_instance_valid(p) or (sid != "" and p.survivor_id != sid):
+		if p and is_instance_valid(p):
+			p.queue_free()
+		if sid == "":
+			return
+		var pos: Vector3 = st.get("p", Vector3.ZERO)
+		p = _spawn_player(peer, sid, false, Vector2(pos.x, pos.z))
+	p.apply_net(st)
+
+
+func apply_zombie_sync(data: Array) -> void:
+	for e in data:
+		var z: Node = npcs.get(e[0])
+		if z and is_instance_valid(z):
+			z.apply_sync(e[1], e[2], e[3])
+
+
+func on_net_event(kind: String, data: Dictionary) -> void:
+	match kind:
+		"nightfall":
+			_on_nightfall()
+		"reclaimed":
+			hud.banner("DISTRICT RECLAIMED", Content.get_entry("areas", data.get("area", "")).get("name", ""), 6.0)
+		"breach":
+			hud.banner("BREACH!", "The palisade is down. Hold the farmhouse.", 4.0)
+
+
+func on_local_survivor_updated() -> void:
+	if local_player:
+		local_player.refresh_weapon()
+
+
+func local_player_state() -> Dictionary:
+	if local_player == null:
+		return {}
+	return {"pos": [local_player.global_position.x, local_player.global_position.z], "area": area_id}
+
+
+# ====================================================================== helpers for actors
+
+func make_noise(pos: Vector3, radius: float) -> void:
+	noises.append([pos, radius, Time.get_ticks_msec() / 1000.0])
+
+
+func loudest_noise_near(pos: Vector3, hearing: float) -> Variant:
+	var best: Variant = null
+	var best_score := 0.0
+	for n in noises:
+		var d: float = pos.distance_to(n[0])
+		var reach: float = float(n[1]) * hearing
+		if d < reach and reach - d > best_score:
+			best_score = reach - d
+			best = n[0]
+	return best
+
+
+func near_local(pos: Vector3, dist: float) -> bool:
+	return local_player != null and is_instance_valid(local_player) and local_player.global_position.distance_to(pos) < dist
+
+
+func near_palisade(pos: Vector3, dist: float) -> bool:
+	if not area_def.has("palisade") or GameState.building_level("palisade") <= 0:
+		return false
+	var c := AreaBuilder._v3(area_def["palisade"].get("center", [0, 0]))
+	var rad := float(area_def["palisade"].get("radius", 26))
+	var d := Vector2(pos.x - c.x, pos.z - c.z).length()
+	return absf(d - rad) < dist
+
+
+func homestead_center() -> Vector3:
+	if area_def.has("palisade"):
+		return AreaBuilder._v3(area_def["palisade"].get("center", [0, 0]))
+	return Vector3.ZERO
+
+
+func near_heat(pos: Vector3) -> bool:
+	if builder == null:
+		return false
+	for h in builder.heat:
+		if pos.distance_to(h[0]) < float(h[1]):
+			if area_def.get("kind") == "homestead" and GameState.stash_count("firewood") <= 0 and float(h[1]) > 8.0:
+				continue
+			return true
+	return false
+
+
+func mouse_ground_point() -> Variant:
+	var mp := get_viewport().get_mouse_position()
+	var from := camera.project_ray_origin(mp)
+	var dir := camera.project_ray_normal(mp)
+	return Plane(Vector3.UP, 0.0).intersects_ray(from, dir)
+
+
+func shake(amount: float) -> void:
+	shake_amt = maxf(shake_amt, amount)
+
+
+func damage_flash() -> void:
+	_damage_flash = 1.0
+
+
+func hud_progress(frac: float, text: String) -> void:
+	hud.progress(frac, text)
+
+
+func play_fx(kind: String, pos: Vector3, dir: Vector3, broadcast: bool) -> void:
+	if broadcast:
+		Net.fx(kind, pos, dir)
+	match kind:
+		"tracer":
+			var m := MeshInstance3D.new()
+			var b := BoxMesh.new()
+			var length := dir.length()
+			b.size = Vector3(0.04, 0.04, length)
+			m.mesh = b
+			m.material_override = Mats.glow(Color(1.0, 0.8, 0.45), 4.0)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fx_root.add_child(m)
+			m.global_position = pos + dir / 2.0
+			if length > 0.01:
+				m.look_at(pos + dir, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
+			var tw := m.create_tween()
+			tw.tween_interval(0.05)
+			tw.tween_callback(m.queue_free)
+		"muzzle":
+			var l := OmniLight3D.new()
+			l.light_color = Color(1.0, 0.75, 0.4)
+			l.light_energy = 5.0
+			l.omni_range = 7.0
+			fx_root.add_child(l)
+			l.global_position = pos
+			var tw := l.create_tween()
+			tw.tween_property(l, "light_energy", 0.0, 0.08)
+			tw.tween_callback(l.queue_free)
+		"blood", "spark", "rot", "burn":
+			_burst(kind, pos, dir)
+
+
+func _burst(kind: String, pos: Vector3, dir: Vector3) -> void:
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.95
+	var cfg: Array = {
+		"blood": [24, 0.6, Color(0.35, 0.02, 0.01), 3.0, 0.12],
+		"spark": [10, 0.25, Color(1.0, 0.8, 0.4), 5.0, 0.05],
+		"rot": [60, 1.6, Color(0.4, 0.5, 0.15, 0.7), 3.0, 0.6],
+		"burn": [80, 2.0, Color(1.0, 0.45, 0.1), 4.0, 0.5],
+	}[kind]
+	p.amount = int(cfg[0] * float(Settings.get_val("particles", 1.0))) + 2
+	p.lifetime = cfg[1]
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = dir.normalized() if dir.length() > 0.01 else Vector3.UP
+	pm.spread = 50 if kind != "rot" else 180
+	pm.initial_velocity_min = cfg[3] * 0.5
+	pm.initial_velocity_max = cfg[3]
+	pm.gravity = Vector3(0, -9.8, 0) if kind in ["blood", "spark"] else Vector3(0, 1.0, 0)
+	pm.scale_min = cfg[4] * 0.6
+	pm.scale_max = cfg[4] * 1.4
+	pm.color = cfg[2]
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if kind in ["spark", "burn"] else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.albedo_texture = Props._soft_dot()
+	if kind in ["spark", "burn"]:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	q.material = mat
+	p.draw_pass_1 = q
+	fx_root.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	var tw := p.create_tween()
+	tw.tween_interval(cfg[1] + 0.5)
+	tw.tween_callback(p.queue_free)
+	if kind == "blood" and area_node:
+		var decal := MeshInstance3D.new()
+		var s := SphereMesh.new()
+		s.radius = randf_range(0.3, 0.6)
+		s.height = 0.04
+		decal.mesh = s
+		decal.material_override = Mats.blood()
+		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		area_node.add_child(decal)
+		decal.global_position = Vector3(pos.x, 0.02, pos.z) + dir.normalized() * randf_range(0.3, 1.0) * Vector3(1, 0, 1)
+
+
+# ====================================================================== menus
+
+func editor_active() -> bool:
+	for c in DevConsole.get_children():
+		if c is AreaEditor:
+			return true
+	return false
+
+
+func ui_blocking() -> bool:
+	return open_menu != null and is_instance_valid(open_menu)
+
+
+func show_menu(m: Control) -> void:
+	if ui_blocking():
+		open_menu.queue_free()
+	open_menu = m
+	m.set("game", self)
+	menus.add_child(m)
+	if not Net.is_online():
+		get_tree().paused = true
+	m.tree_exited.connect(_on_menu_closed.bind(m))
+
+
+func _on_menu_closed(m: Control) -> void:
+	if open_menu == m:
+		open_menu = null
+	if not ui_blocking():
+		get_tree().paused = false
+
+
+func close_menus_for_test() -> void:
+	if ui_blocking():
+		open_menu.queue_free()
+		open_menu = null
+	get_tree().paused = false
+
+
+func open_pause() -> void:
+	show_menu(PauseMenu.new())
