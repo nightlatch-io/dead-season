@@ -364,7 +364,7 @@ func _process(delta: float) -> void:
 	if local_player:
 		cold = clampf(1.0 - float(local_player.state().get("warmth", 100)) / 50.0, 0, 1)
 	sm.set_shader_parameter("cold", cold)
-	_update_roofs()
+	_update_roofs(delta)
 	# noises fade
 	var now := Time.get_ticks_msec() / 1000.0
 	noises = noises.filter(func(n): return now - float(n[2]) < 1.5)
@@ -394,15 +394,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			main.load_and_start("quicksave")
 
 
-func _update_roofs() -> void:
+## Roofs, upper storeys, porch roofs, awnings and canopies ("roof" group)
+## fade to a faint see-through ghost while this machine's player stands under them, and fade back in
+## after; each co-op client does this for its own player.
+const ROOF_GHOST := 0.85   # transparency of a roof you're under (1 = gone)
+
+
+func _update_roofs(delta := 0.016) -> void:
 	if local_player == null:
 		return
 	var p := local_player.global_position
 	for r in get_tree().get_nodes_in_group("roof"):
 		var parent: Node3D = r.get_parent()
-		var lp := parent.to_local(p)
+		var lp := parent.to_local(p) - (r.get_meta("centre", Vector3.ZERO) as Vector3)
 		var half: Vector2 = r.get_meta("half", Vector2(5, 5))
-		r.visible = not (absf(lp.x) < half.x + 0.3 and absf(lp.z) < half.y + 0.3)
+		var under := absf(lp.x) < half.x + 0.5 and absf(lp.z) < half.y + 0.5 and lp.y < 8.0
+		var a: float = r.get_meta("fade", 0.0)
+		# not gone: a faint ghost stays so you can still read the building
+		var target := ROOF_GHOST if under else 0.0
+		if is_equal_approx(a, target):
+			continue
+		a = move_toward(a, target, delta * 5.0)   # about 0.2 s
+		r.set_meta("fade", a)
+		if not r.has_meta("geo"):
+			r.set_meta("geo", r.find_children("*", "GeometryInstance3D", true, false))
+		for g in r.get_meta("geo"):
+			if is_instance_valid(g):
+				g.transparency = a
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if a > 0.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _update_music(force: bool) -> void:

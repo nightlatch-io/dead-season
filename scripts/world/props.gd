@@ -122,6 +122,10 @@ static func house(d: Dictionary) -> Node3D:
 	var t := 0.3
 	var door := 2.2
 	var wall_h := h if not ruined else h * 0.55
+	# brick-fronted town buildings: walls are only colliders here, the facade
+	# comes from the Downtown City kit (CC0) further down
+	var kit: bool = d.get("kit", false) and not ruined and ResourceLoader.exists(TOWN + "Brick_Plain_3.gltf")
+	_kit_walls = kit
 	# back + sides
 	_wall(root, b, Vector3(0, 0, -dp / 2), w, wall_h, t, wm, ruined, r)
 	_wall(root, b, Vector3(-w / 2, 0, 0), dp, wall_h, t, wm, ruined, r, 90)
@@ -130,7 +134,7 @@ static func house(d: Dictionary) -> Node3D:
 	var seg := (w - door) / 2
 	_wall(root, b, Vector3(-w / 2 + seg / 2, 0, dp / 2), seg, wall_h, t, wm, ruined, r)
 	_wall(root, b, Vector3(w / 2 - seg / 2, 0, dp / 2), seg, wall_h, t, wm, ruined, r)
-	if not ruined:
+	if not ruined and not kit:
 		box(root, Vector3(door + 0.4, h - 3.0, t), Vector3(0, 3.0 + (h - 3.0) / 2, dp / 2), wm)
 		# door frame and a hanging broken door
 		box(root, Vector3(0.18, 3.0, 0.4), Vector3(-door / 2, 1.5, dp / 2), trim)
@@ -138,8 +142,11 @@ static func house(d: Dictionary) -> Node3D:
 		box(root, Vector3(1.0, 2.6, 0.08), Vector3(-door / 2 + 0.2, 1.3, dp / 2 + 0.6), Mats.wood(wall_c.darkened(0.6)), Vector3(0, 70, 0))
 	# floor boards
 	box(root, Vector3(w - 0.1, 0.12, dp - 0.1), Vector3(0, 0.06, 0), Mats.wood(Color(0.3, 0.22, 0.15)))
+	_kit_walls = false
+	if kit:
+		_kit_facade(root, w, dp, h, r, boarded)
 	# windows: dark glass, frames, maybe boards
-	var nwin := maxi(1, int(w / 3.5))
+	var nwin := maxi(1, int(w / 3.5)) if not kit else 0
 	for i in nwin:
 		var x := -w / 2 + (i + 0.5) * w / nwin
 		if absf(x) < door * 0.8:
@@ -147,12 +154,14 @@ static func house(d: Dictionary) -> Node3D:
 		_window(root, Vector3(x, 1.9, dp / 2 + 0.16), boarded or r.randf() < 0.3, trim, r)
 		_window(root, Vector3(x, 1.9, -dp / 2 - 0.16), boarded, trim, r, 180)
 	for side in [-1, 1]:
-		_window(root, Vector3(side * (w / 2 + 0.16), 1.9, 0), boarded or r.randf() < 0.4, trim, r, 90 * side)
+		if not kit:
+			_window(root, Vector3(side * (w / 2 + 0.16), 1.9, 0), boarded or r.randf() < 0.4, trim, r, 90 * side)
 	# corner trim / foundation
 	box(root, Vector3(w + 0.4, 0.5, dp + 0.4), Vector3(0, 0.25 - 0.2, 0), Mats.stone())
 	for cx in [-1, 1]:
 		for cz in [-1, 1]:
-			box(root, Vector3(0.25, wall_h, 0.25), Vector3(cx * w / 2, wall_h / 2, cz * dp / 2), trim)
+			if not kit:
+				box(root, Vector3(0.25, wall_h, 0.25), Vector3(cx * w / 2, wall_h / 2, cz * dp / 2), trim)
 	# roof
 	if not ruined:
 		var roof := Node3D.new()
@@ -162,13 +171,16 @@ static func house(d: Dictionary) -> Node3D:
 		root.add_child(roof)
 		var rm := Mats.roof(roof_c)
 		var pitch := minf(w, dp) * 0.38
-		if w >= dp:
+		if kit:
+			# flat tar roof behind the cornice
+			box(roof, Vector3(w + 0.3, 0.25, dp + 0.3), Vector3(0, h + 0.12, 0), painted("tar_roof", Color(0.16, 0.15, 0.14), Color(0.1, 0.1, 0.1), {"grime": 0.8}))
+		elif w >= dp:
 			prism(roof, Vector3(dp + 1.0, pitch, w + 1.0), Vector3(0, h + pitch / 2, 0), rm, Vector3(0, 90, 0))
 		else:
 			prism(roof, Vector3(w + 1.0, pitch, dp + 1.0), Vector3(0, h + pitch / 2, 0), rm)
 		box(roof, Vector3(w + 0.2, 0.3, dp + 0.2), Vector3(0, h, 0), trim)
 		# chimney
-		if r.randf() < 0.7:
+		if r.randf() < 0.7 and not kit:
 			box(roof, Vector3(0.9, pitch + 1.6, 0.9), Vector3(w * 0.25, h + pitch / 2 + 0.6, -dp * 0.15), Mats.stone(Color(0.4, 0.28, 0.22)))
 	else:
 		# rubble and charred beams
@@ -178,11 +190,12 @@ static func house(d: Dictionary) -> Node3D:
 		for i in 6:
 			sphere(root, r.randf_range(0.3, 0.7), Vector3(r.randf_range(-w / 2, w / 2), 0.1, r.randf_range(-dp / 2, dp / 2)), Mats.stone(), Vector3(1.4, 0.5, 1.1), 6)
 	# porch for homes
-	if d.get("porch", r.randf() < 0.5) and not ruined:
+	if d.get("porch", r.randf() < 0.5) and not ruined and not kit:
 		box(root, Vector3(w * 0.7, 0.2, 2.0), Vector3(0, 0.25, dp / 2 + 1.1), Mats.old_wood())
 		for px in [-w * 0.33, w * 0.33]:
 			box(root, Vector3(0.2, 2.8, 0.2), Vector3(px, 1.5, dp / 2 + 1.9), trim)
-		box(root, Vector3(w * 0.72, 0.15, 2.2), Vector3(0, 2.95, dp / 2 + 1.1), Mats.roof(roof_c), Vector3(-8, 0, 0))
+		var porch_roof := overhang(root, Vector2(w * 0.36, 1.2), Vector3(0, 0, dp / 2 + 1.1), "PorchRoof")
+		box(porch_roof, Vector3(w * 0.72, 0.15, 2.2), Vector3(0, 2.95, dp / 2 + 1.1), Mats.roof(roof_c), Vector3(-8, 0, 0))
 	if d.has("label"):
 		label3d(root, d["label"], Vector3(0, minf(h - 0.6, 3.6), dp / 2 + 0.35), 64)
 	return root
@@ -202,7 +215,13 @@ static func _wall(root: Node3D, b: StaticBody3D, center: Vector3, length: float,
 			col_box(b, Vector3(pl, ph, t), p, Vector3(0, rot, 0))
 		return
 	var pos := center + Vector3(0, hh / 2, 0)
-	box(root, Vector3(length, hh, t), pos, mat, Vector3(0, rot, 0))
+	if not _kit_walls:
+		box(root, Vector3(length, hh, t), pos, mat, Vector3(0, rot, 0))
+	else:
+		# the inside face of the ground floor, so the room isn't see-through
+		# from within (the upper storeys fade out while you're inside)
+		var fh := hh / maxi(1, int(round(hh / 3.0)))
+		box(root, Vector3(length, fh, 0.05), center + Vector3(0, fh / 2, 0), mat, Vector3(0, rot, 0))
 	col_box(b, Vector3(length, hh, t + 0.1), pos, Vector3(0, rot, 0))
 
 
@@ -220,14 +239,102 @@ static func _window(root: Node3D, pos: Vector3, boarded: bool, trim: Material, r
 			box(w, Vector3(1.7, 0.22, 0.06), Vector3(0, -0.5 + i * 0.5, 0.08), Mats.old_wood(), Vector3(0, 0, r.randf_range(-18, 18)))
 
 
+## Something above the player's head (a roof, an upper storey, a porch roof,
+## an awning, a canopy): it joins the "roof" group and fades out while a local
+## player stands under it. half is the covered area's half size and centre its
+## middle, both in the owner's local space (the owner is the node it's added to).
+static func overhang(owner: Node3D, half: Vector2, centre := Vector3.ZERO, nm := "Overhang") -> Node3D:
+	var o := Node3D.new()
+	o.name = nm
+	o.add_to_group("roof")
+	o.set_meta("half", half)
+	o.set_meta("centre", centre)
+	owner.add_child(o)
+	return o
+
+
+const TOWN := "res://assets/models/town/"
+static var _kit_walls := false
+
+
+## Downtown City MegaKit (CC0) facade around a w x dp footprint, h tall:
+## shop windows and a door on the street side, brick with windows above and
+## round the sides, corner columns and a cornice on top. Pieces are 2 m wide,
+## 3 m tall, face +Z; each wall is split into equal slots (stretched a little).
+static func _kit_facade(root: Node3D, w: float, dp: float, h: float, r: RandomNumberGenerator, boarded: bool) -> void:
+	var floors := maxi(1, int(round(h / 3.0)))
+	var fy := h / (floors * 3.0)          # vertical stretch so floors fill h exactly
+	# everything above the ground floor fades with the roof when you walk in
+	var upper := overhang(root, Vector2(w / 2, dp / 2), Vector3.ZERO, "UpperFloors")
+	# [length, centre, y rotation, is_front]
+	var walls := [[w, Vector3(0, 0, dp / 2 + 0.16), 0.0, true], [w, Vector3(0, 0, -dp / 2 - 0.16), 180.0, false],
+		[dp, Vector3(w / 2 + 0.16, 0, 0), 90.0, false], [dp, Vector3(-w / 2 - 0.16, 0, 0), -90.0, false]]
+	for wl in walls:
+		var length: float = wl[0]
+		var n := maxi(1, int(round(length / 2.0)))
+		if wl[3] and n % 2 == 0:
+			n += 1                          # the door sits in the middle slot
+		var sx := length / (n * 2.0)
+		var basis := Basis(Vector3.UP, deg_to_rad(wl[2]))
+		for f in floors:
+			for i in n:
+				var piece := "Brick_Plain_3"
+				if f == 0 and wl[3]:
+					piece = "DoorFrame_Wooden" if i == n / 2 else "Metal_FirstFloor_Window"
+				elif f == 0:
+					piece = "Brick_Window_Square_Single" if (i % 3 == 1 and not boarded) else "Brick_Plain_3"
+				else:
+					piece = ["Brick_Window_Trim_Single", "Brick_Window_Square_Single"][(i + f) % 2] if (wl[3] or i % 2 == 1) else "Brick_Plain_3"
+				var m := model(TOWN + piece + ".gltf")
+				if m == null:
+					continue
+				_dark_interiors(m)
+				var x := -length / 2 + (i + 0.5) * length / n
+				m.transform = Transform3D(basis.scaled(Vector3(sx, fy, 1.0)), basis * Vector3(x, f * 3.0 * fy, 0) + wl[1])
+				if piece == "DoorFrame_Wooden":
+					m.transform = Transform3D(basis.scaled(Vector3(sx * 2.0 / 2.3, fy, 1.0)), m.transform.origin)
+				(root if f == 0 else upper).add_child(m)
+		# cornice along the top
+		for i in n:
+			var c := model(TOWN + "Cornice_Brick_Center.gltf")
+			if c:
+				var x := -length / 2 + (i + 0.5) * length / n
+				c.transform = Transform3D(basis.scaled(Vector3(sx, 1.0, 1.0)), basis * Vector3(x, h - 0.6, 0.02) + wl[1])
+				upper.add_child(c)
+	# corner columns
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			for f in floors:
+				var col := model(TOWN + "Brick_CornerColumn_Bottom.gltf")
+				if col:
+					col.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(0.6, fy, 0.6)), Vector3(cx * (w / 2 + 0.1), f * 3.0 * fy, cz * (dp / 2 + 0.1)))
+					(root if f == 0 else upper).add_child(col)
+
+
+## The kit's windows look into a "fake interior" that needs Unreal's
+## interior-cubemap shader; without it they glow flat grey. Make them a dim,
+## empty room instead.
+static func _dark_interiors(m: Node) -> void:
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.get_active_material(i)
+			if src and src.resource_name.contains("FakeInterior"):
+				mi.set_surface_override_material(i, painted("shop_interior", Color(0.09, 0.08, 0.07), Color(0.03, 0.03, 0.03), {"grime": 0.9, "roughness_base": 0.9}))
+
+
 static func shop(d: Dictionary) -> Node3D:
-	var root := house(d)
+	var dd := d.duplicate()
+	if not dd.get("ruined", false):
+		dd["kit"] = true
+		dd["height"] = maxf(float(dd.get("height", 6.0)), 6.0)
+	var root := house(dd)
 	var sz: Array = d.get("size", [12, 9])
 	var dp := float(sz[1])
 	var w := float(sz[0])
 	# striped awning
-	var aw := Node3D.new()
-	root.add_child(aw)
+	var aw := overhang(root, Vector2(w * 0.43, 0.9), Vector3(0, 0, dp / 2 + 0.8), "Awning")
 	var c := Content.color(d.get("wall", "#6a5040")).lightened(0.2)
 	var awm := Mats.cloth(Color(0.45, 0.12, 0.1) if hash(d.get("label", "")) % 2 == 0 else Color(0.15, 0.25, 0.2))
 	box(aw, Vector3(w * 0.85, 0.1, 1.6), Vector3(0, 3.2, dp / 2 + 0.8), awm, Vector3(-18, 0, 0))
@@ -235,6 +342,12 @@ static func shop(d: Dictionary) -> Node3D:
 
 
 static func barn(d: Dictionary) -> Node3D:
+	var sz: Array = d.get("size", [10, 14])
+	var kit := farm_model("BigBarn" if float(sz[1]) > 12 else "Barn", maxf(float(sz[0]) / 7.7, float(sz[1]) / 8.2) * 0.95)
+	if kit:
+		var b := body(kit)
+		col_box(b, Vector3(float(sz[0]), 6.0, float(sz[1])), Vector3(0, 3.0, 0))
+		return kit
 	var dd := d.duplicate()
 	dd["wall"] = "#5a2418"
 	dd["roof"] = "#2a2a2a"
@@ -275,7 +388,9 @@ static func gas_station(_d: Dictionary) -> Node3D:
 	root.add_child(house({"size": [10, 7], "height": 4.0, "wall": "#7a7466", "roof": "#3a3a36", "label": "ROUTE 9 FUEL", "porch": false}))
 	var b := body(root)
 	var canopy := Mats.painted("canopy", Color(0.65, 0.62, 0.55), Color(0.45, 0.2, 0.12), {"grime": 0.6})
-	box(root, Vector3(9, 0.6, 7), Vector3(0, 5.0, 8.5), canopy)
+	var cnp := overhang(root, Vector2(4.5, 3.5), Vector3(0, 0, 8.5), "Canopy")
+	box(cnp, Vector3(9, 0.6, 7), Vector3(0, 5.0, 8.5), canopy)
+	label3d(cnp, "FUEL  $3.49", Vector3(0, 5.0, 12.05), 56, Color(0.8, 0.3, 0.2))
 	for x in [-3.5, 3.5]:
 		for z in [6.0, 11.0]:
 			cyl(root, 0.25, 0.25, 5.0, Vector3(x, 2.5, z), Mats.metal())
@@ -283,7 +398,6 @@ static func gas_station(_d: Dictionary) -> Node3D:
 	for x in [-1.5, 1.5]:
 		box(root, Vector3(0.8, 1.7, 0.6), Vector3(x, 0.85, 8.5), Mats.painted("pump", Color(0.55, 0.12, 0.08), Color(0.3, 0.3, 0.3), {"grime": 0.5}))
 		col_box(b, Vector3(0.8, 1.7, 0.6), Vector3(x, 0.85, 8.5))
-	label3d(root, "FUEL  $3.49", Vector3(0, 5.0, 12.05), 56, Color(0.8, 0.3, 0.2))
 	return root
 
 
@@ -295,45 +409,161 @@ static func bandstand(_d: Dictionary) -> Node3D:
 	for i in 8:
 		var a := TAU * i / 8.0
 		cyl(root, 0.12, 0.12, 3.4, Vector3(cos(a) * 4.0, 2.5, sin(a) * 4.0), Mats.painted("white", Color(0.7, 0.68, 0.62), null, {"grime": 0.6}))
-	cyl(root, 0.0, 5.2, 2.0, Vector3(0, 5.2, 0), Mats.roof(Color(0.3, 0.12, 0.1)), Vector3.ZERO, 8)
+	cyl(overhang(root, Vector2(4.4, 4.4), Vector3.ZERO, "Roof"), 0.0, 5.2, 2.0, Vector3(0, 5.2, 0), Mats.roof(Color(0.3, 0.12, 0.1)), Vector3.ZERO, 8)
 	return root
 
 
+const CAR_MODELS := ["NormalCar1", "NormalCar2", "SUV", "SportsCar", "NormalCar1", "SUV"]
+const CAR_PAINT := [Color(0.36, 0.13, 0.1), Color(0.16, 0.23, 0.31), Color(0.52, 0.5, 0.45), Color(0.2, 0.28, 0.2),
+	Color(0.13, 0.13, 0.14), Color(0.55, 0.45, 0.25), Color(0.6, 0.6, 0.58)]
+
+
+## An abandoned car: a Quaternius car model (CC0) repainted with the game's
+## weathered materials. Wrecks sit tilted on flat tyres, rusted and dirtier.
 static func car(d: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var r := rng_for(int(d.get("pos", [0, 0])[0] * 13 + d.get("pos", [0, 0])[1] * 7))
-	var palette := [Color(0.35, 0.12, 0.1), Color(0.18, 0.24, 0.3), Color(0.5, 0.48, 0.42), Color(0.2, 0.28, 0.2), Color(0.12, 0.12, 0.12)]
-	var c: Color = palette[r.randi() % palette.size()]
 	var wrecked: bool = d.get("wrecked", false)
-	var paint := Mats.metal(c)
+	var kind: String = d.get("model", CAR_MODELS[r.randi() % CAR_MODELS.size()])
+	var m := model("res://assets/models/cars/%s.fbx" % kind)
 	var b := body(root)
-	var tilt := Vector3(r.randf_range(-3, 3), 0, r.randf_range(-4, 4)) if wrecked else Vector3.ZERO
-	var shell := Node3D.new()
-	shell.rotation_degrees = tilt
-	root.add_child(shell)
-	box(shell, Vector3(1.9, 0.75, 4.4), Vector3(0, 0.75, 0), paint)
-	box(shell, Vector3(1.7, 0.65, 2.3), Vector3(0, 1.45, -0.25), paint)
-	box(shell, Vector3(1.72, 0.5, 2.0), Vector3(0, 1.48, -0.25), Mats.painted("glass", Color(0.05, 0.06, 0.07), Color(0.1, 0.1, 0.1), {"roughness_base": 0.15, "grime": 0.6, "snow_cover": 0.0}))
-	for x in [-0.9, 0.9]:
-		for z in [-1.4, 1.4]:
-			cyl(shell, 0.38, 0.38, 0.3, Vector3(x, 0.38, z), Mats.dark(), Vector3(0, 0, 90), 10)
-	box(shell, Vector3(1.6, 0.15, 0.08), Vector3(0, 0.7, 2.22), Mats.metal(Color(0.5, 0.5, 0.5)))
+	if m == null:
+		col_box(b, Vector3(1.9, 1.6, 4.4), Vector3(0, 0.8, 0))
+		return root
+	var paint: Color = CAR_PAINT[r.randi() % CAR_PAINT.size()]
 	if wrecked:
-		box(shell, Vector3(1.0, 0.3, 1.0), Vector3(r.randf_range(-0.4, 0.4), 1.0, 1.5), Mats.painted("rust", Color(0.3, 0.14, 0.06), Color(0.1, 0.08, 0.06), {"grime": 0.8}))
-		sphere(shell, 0.6, Vector3(0, 0.05, 0.6), Mats.blood(), Vector3(2.5, 0.05, 2.0), 8)
-	col_box(b, Vector3(1.9, 1.6, 4.4), Vector3(0, 0.8, 0))
+		paint = paint.darkened(0.25).lerp(Color(0.35, 0.2, 0.12), 0.25)
+	var shell := Node3D.new()
+	root.add_child(shell)
+	shell.add_child(m)
+	m.rotation_degrees.y = 180.0   # models face +Z: turn them to the game's -Z forward
+	if wrecked:
+		shell.rotation_degrees = Vector3(r.randf_range(-3, 3), 0, r.randf_range(-5, 5))
+		shell.position.y = -0.12   # flat tyres
+	var first := [true]   # lambdas capture by value: a list lets it change
+	restyle(m, func(c: Color) -> Material:
+		var lum := c.get_luminance()
+		if first[0]:
+			first[0] = false
+			return painted("carpaint_%s_%s" % [paint.to_html(false), wrecked], paint, paint.darkened(0.35),
+				{"roughness_base": 0.55 if not wrecked else 0.8, "grime": 0.55 if not wrecked else 0.9, "metallic": 0.35, "snow_cover": 1.0})
+		if lum < 0.12:
+			return Mats.dark()                      # tyres, trim
+		if lum < 0.2:
+			return painted("car_glass", Color(0.05, 0.06, 0.07), Color(0.12, 0.13, 0.12), {"roughness_base": 0.12, "grime": 0.7, "snow_cover": 0.2})
+		if c.r > c.g * 1.4:
+			return painted("tail_%s" % c.to_html(false), c.darkened(0.3), c.darkened(0.5), {"roughness_base": 0.3, "grime": 0.6})
+		return Mats.metal(c.darkened(0.2)))
+	if wrecked:
+		sphere(root, 0.6, Vector3(0.9, 0.02, 0.8), Mats.blood(), Vector3(1.3, 0.03, 1.0), 16).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sphere(root, 0.25, Vector3(1.4, 0.02, 0.1), Mats.blood(), Vector3(1.0, 0.03, 1.6), 12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	col_box(b, Vector3(1.9, 1.6, 4.3), Vector3(0, 0.8, 0))
 	return root
 
 
+## Painted-shader material, cached by key.
+static func painted(key: String, c1: Color, c2: Color, opts := {}) -> Material:
+	return Mats.painted(key, c1, c2, opts)
+
+
+## Swaps every surface material of an imported model for what pick(colour)
+## returns (null keeps the original), so CC0 kit models get the same
+## weathered, seasonal look as everything else.
+static func restyle(n: Node, pick: Callable) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var src: Material = mi.get_active_material(i)
+			var c := Color(0.6, 0.6, 0.6)
+			if src is StandardMaterial3D:
+				c = (src as StandardMaterial3D).albedo_color
+			var nm: Material = pick.call(c)
+			if nm:
+				mi.set_surface_override_material(i, nm)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+## Street furniture from Quaternius' Modular Street kit (CC0): lamp posts,
+## road signs, traffic lights. Poles get worn painted metal, lamps glow.
+static func street_model(kind: String, scl := 1.0) -> Node3D:
+	var m := model("res://assets/models/street/%s.fbx" % kind)
+	if m == null:
+		return null
+	var root := Node3D.new()
+	m.scale = Vector3.ONE * scl
+	root.add_child(m)
+	restyle(m, func(c: Color) -> Material:
+		if c.r > 0.75 and c.g > 0.6 and c.b < 0.3:
+			return Mats.glow(Color(1.0, 0.75, 0.4), 2.5)           # bulb
+		if c.r > c.g * 1.8:
+			return painted("sign_red", c.darkened(0.15), c.darkened(0.4), {"grime": 0.6, "roughness_base": 0.5})
+		if c.r > 0.7 and c.g > 0.7 and c.b < 0.35:
+			return painted("sign_yellow", c.darkened(0.1), c.darkened(0.35), {"grime": 0.6, "roughness_base": 0.5})
+		if c.get_luminance() > 0.7 and not kind.begins_with("Traffic"):
+			return painted("sign_white", c.darkened(0.1), c.darkened(0.3), {"grime": 0.5, "roughness_base": 0.5})
+		return Mats.metal(c.darkened(0.15)))
+	return root
+
+
+## Farm buildings and machinery from Quaternius' Farm Buildings kit (CC0).
+## Red boards get the plank-siding texture, white trim painted wood, grey roofs
+## corrugated iron.
+static func farm_model(kind: String, scl := 1.0) -> Node3D:
+	var m := model("res://assets/models/farm/%s.fbx" % kind)
+	if m == null:
+		return null
+	var root := Node3D.new()
+	m.scale = Vector3.ONE * scl
+	root.add_child(m)
+	restyle(m, func(c: Color) -> Material:
+		var lum := c.get_luminance()
+		if c.r > c.g * 1.6 and c.r > 0.35:
+			return Mats.clapboard(c.darkened(0.15))     # barn red
+		if lum > 0.7:
+			return Mats.wood(Color(0.78, 0.75, 0.68))  # white trim
+		if absf(c.r - c.g) < 0.05 and absf(c.g - c.b) < 0.05:
+			return painted("corrugated", c.darkened(0.2), c.darkened(0.45), {"grime": 0.7}) if lum < 0.4 else Mats.metal(c.darkened(0.15))
+		return Mats.wood(c.darkened(0.1)))
+	return root
+
+
+## A school bus run off the road: yellow body on a dark skirt, a row of
+## windows (a few smashed), black bumpers, six wheels, hood at the front.
 static func bus(_d: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var b := body(root)
-	var y := Mats.metal(Color(0.6, 0.45, 0.1))
-	box(root, Vector3(2.6, 2.6, 11), Vector3(0, 1.7, 0), y, Vector3(0, 0, 12))
-	for i in 6:
-		box(root, Vector3(2.65, 0.8, 1.2), Vector3(0, 2.3, -4 + i * 1.6), Mats.dark(), Vector3(0, 0, 12))
-	col_box(b, Vector3(2.8, 3.0, 11), Vector3(0, 1.5, 0))
-	label3d(root, "WRENFIELD SCHOOL DIST.", Vector3(1.4, 1.5, 0), 40, Color(0.1, 0.1, 0.1)).rotation_degrees = Vector3(0, 90, 0)
+	var shell := Node3D.new()
+	shell.rotation_degrees = Vector3(0, 0, 6)
+	root.add_child(shell)
+	var paint := painted("bus_paint", Color(0.72, 0.52, 0.12), Color(0.45, 0.3, 0.08), {"grime": 0.85, "roughness_base": 0.7, "metallic": 0.2})
+	var glass := painted("car_glass", Color(0.05, 0.06, 0.07), Color(0.12, 0.13, 0.12), {"roughness_base": 0.12, "grime": 0.7, "snow_cover": 0.2})
+	var black := Mats.dark()
+	# body: lower skirt, main box, rounded-ish roof
+	box(shell, Vector3(2.5, 0.5, 9.6), Vector3(0, 0.75, -0.6), black)
+	box(shell, Vector3(2.5, 1.9, 9.6), Vector3(0, 1.95, -0.6), paint)
+	box(shell, Vector3(2.3, 0.22, 9.5), Vector3(0, 2.98, -0.6), paint)
+	box(shell, Vector3(2.1, 0.12, 9.4), Vector3(0, 3.12, -0.6), paint)
+	# hood and grille at the front (+Z)
+	box(shell, Vector3(2.3, 1.1, 1.6), Vector3(0, 1.25, 5.0), paint)
+	box(shell, Vector3(1.4, 0.7, 0.06), Vector3(0, 1.2, 5.82), black)
+	box(shell, Vector3(2.6, 0.25, 0.25), Vector3(0, 0.7, 5.9), black)
+	box(shell, Vector3(2.6, 0.25, 0.25), Vector3(0, 0.7, -5.45), black)
+	# windscreen and side windows
+	box(shell, Vector3(2.2, 0.9, 0.06), Vector3(0, 2.35, 4.21), glass)
+	for side in [-1.0, 1.0]:
+		for i in 8:
+			box(shell, Vector3(0.06, 0.75, 0.95), Vector3(side * 1.26, 2.35, 3.4 - i * 1.15), glass)
+		# black rub rails along the sides
+		box(shell, Vector3(0.05, 0.08, 9.6), Vector3(side * 1.27, 1.55, -0.6), black)
+		box(shell, Vector3(0.05, 0.08, 9.6), Vector3(side * 1.27, 1.25, -0.6), black)
+	# wheels
+	for z in [3.6, -3.4, -4.4]:
+		for side in [-1.0, 1.0]:
+			cyl(shell, 0.5, 0.5, 0.35, Vector3(side * 1.12, 0.5, z), black, Vector3(0, 0, 90), 16)
+	col_box(b, Vector3(2.7, 3.1, 11.4), Vector3(0, 1.55, 0))
+	label3d(shell, "WRENFIELD SCHOOL DIST.", Vector3(1.29, 1.75, -0.6), 40, Color(0.08, 0.08, 0.08)).rotation_degrees = Vector3(0, 90, 0)
 	return root
 
 
@@ -413,16 +643,22 @@ static func plaza(d: Dictionary) -> Node3D:
 static func lamp(_d: Dictionary, shadows := true) -> Node3D:
 	var root := Node3D.new()
 	var b := body(root)
-	cyl(root, 0.08, 0.12, 4.2, Vector3(0, 2.1, 0), Mats.metal(Color(0.15, 0.15, 0.14)))
-	box(root, Vector3(0.9, 0.08, 0.08), Vector3(0.4, 4.1, 0), Mats.metal(Color(0.15, 0.15, 0.14)))
-	box(root, Vector3(0.35, 0.4, 0.35), Vector3(0.8, 3.85, 0), Mats.glow(Color(1.0, 0.7, 0.35), 2.5))
+	var lx := 0.8
+	var kit := street_model("Streetlight_Single", 4.0)
+	if kit:
+		root.add_child(kit)
+		lx = 0.0
+	else:
+		cyl(root, 0.08, 0.12, 4.2, Vector3(0, 2.1, 0), Mats.metal(Color(0.15, 0.15, 0.14)))
+		box(root, Vector3(0.9, 0.08, 0.08), Vector3(0.4, 4.1, 0), Mats.metal(Color(0.15, 0.15, 0.14)))
+		box(root, Vector3(0.35, 0.4, 0.35), Vector3(0.8, 3.85, 0), Mats.glow(Color(1.0, 0.7, 0.35), 2.5))
 	col_cyl(b, 0.15, 4.2, Vector3(0, 2.1, 0))
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.68, 0.38)
 	l.light_energy = 1.6
 	l.omni_range = 9.0
 	l.shadow_enabled = shadows
-	l.position = Vector3(0.8, 3.5, 0)
+	l.position = Vector3(lx, 3.6, 0)
 	l.add_to_group("night_light")
 	l.add_to_group("flicker")
 	root.add_child(l)
@@ -587,12 +823,18 @@ static func bodies(d: Dictionary) -> Node3D:
 		holder.position = p
 		holder.rotation_degrees.y = r.randf() * 360
 		root.add_child(holder)
-		box(holder, Vector3(0.5, 0.25, 1.0), Vector3(0, 0, 0), Mats.cloth(c))
-		sphere(holder, 0.16, Vector3(0, 0.02, 0.65), Mats.skin(Color(0.5, 0.48, 0.4)))
-		box(holder, Vector3(0.16, 0.14, 0.8), Vector3(0.15, -0.02, -0.85), Mats.cloth(c.darkened(0.3)), Vector3(0, r.randf_range(-20, 20), 0))
-		box(holder, Vector3(0.16, 0.14, 0.8), Vector3(-0.15, -0.02, -0.85), Mats.cloth(c.darkened(0.3)), Vector3(0, r.randf_range(-20, 20), 0))
-		var pool := sphere(holder, 1.0, Vector3(0, -0.12, 0.2), Mats.blood(), Vector3(r.randf_range(0.8, 1.5), 0.02, r.randf_range(0.8, 1.6)), 8)
-		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# a real character body, played into its death pose once it's in the world
+		var rig := HumanoidRig.new()
+		rig.position.y = -0.15
+		holder.add_child(rig)
+		rig.build({"cloth": "#" + c.to_html(false), "skin": "#7a7466"}, r.randf() < 0.5, 1.0, r.randi())
+		rig.tree_entered.connect(func(): rig.die.call_deferred(), CONNECT_ONE_SHOT)
+		# an uneven pool: one main splat and a few smaller ones running off it
+		for k in r.randi_range(2, 4):
+			var rad := 0.55 if k == 0 else r.randf_range(0.15, 0.32)
+			var off := Vector3(0, 0, 0.3) if k == 0 else Vector3(r.randf_range(-0.7, 0.7), 0, r.randf_range(-0.4, 1.1))
+			var pool := sphere(holder, rad, off + Vector3(0, -0.13 + k * 0.002, 0), Mats.blood(), Vector3(r.randf_range(0.8, 1.3), 0.02, r.randf_range(0.8, 1.4)), 16)
+			pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 

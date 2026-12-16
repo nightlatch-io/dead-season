@@ -388,6 +388,33 @@
       40
      ],
      "text": "WRENFIELD  3\nRoute 9"
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Stop",
+     "pos": [
+      5,
+      -12
+     ],
+     "rot": 180
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Triangle",
+     "pos": [
+      -5,
+      34
+     ],
+     "rot": 0
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Triangle",
+     "pos": [
+      5,
+      -38
+     ],
+     "rot": 180
     }
    ],
    "scatter": [

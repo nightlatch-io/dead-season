@@ -498,6 +498,60 @@
       -6
      ],
      "text": "MILL STREET\nEst. 1871"
+    },
+    {
+     "type": "street_sign",
+     "model": "TrafficLight",
+     "pos": [
+      7,
+      7
+     ],
+     "rot": 45
+    },
+    {
+     "type": "street_sign",
+     "model": "TrafficLight",
+     "pos": [
+      -7,
+      -7
+     ],
+     "rot": 225
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Stop",
+     "pos": [
+      -14,
+      6.5
+     ],
+     "rot": 90
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Stop",
+     "pos": [
+      14,
+      -6.5
+     ],
+     "rot": 270
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_NoParking",
+     "pos": [
+      -26,
+      -6
+     ],
+     "rot": 90
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_NoParking",
+     "pos": [
+      28,
+      6
+     ],
+     "rot": 270
     }
    ],
    "scatter": [

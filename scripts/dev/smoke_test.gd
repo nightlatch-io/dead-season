@@ -113,6 +113,24 @@ func _mouse_controls() -> void:
 
 
 ## Walks the tutorial's world steps (crate, pack, weapon, walker, bag) for real.
+## Roofs and overhangs fade out while the player stands under them.
+func _roof_fade() -> void:
+	var roofs := get_tree().get_nodes_in_group("roof")
+	check(roofs.size() > 0, "the homestead has roofs that can fade (%d)" % roofs.size())
+	if roofs.is_empty():
+		return
+	var r: Node3D = roofs[0]
+	var p: Node3D = game.local_player
+	var start := p.global_position
+	var parent: Node3D = r.get_parent()
+	p.global_position = parent.to_global(r.get_meta("centre", Vector3.ZERO)) * Vector3(1, 0, 1)
+	await wait(0.6)
+	check(r.visible and float(r.get_meta("fade", 0.0)) > 0.8, "the roof fades to a faint ghost while the player is under it")
+	p.global_position = start
+	await wait(0.6)
+	check(r.visible and float(r.get_meta("fade", 1.0)) < 0.01, "the roof comes back once the player walks out")
+
+
 func _tutorial_flow() -> void:
 	game.start_tutorial()
 	await wait(4.5)
@@ -166,6 +184,7 @@ func run() -> void:
 	check(game.nav_ready, "navigation mesh baked")
 	await _game_focus()
 	await _mouse_controls()
+	await _roof_fade()
 	await _tutorial_flow()
 	# --- build the palisade
 	GameState.add_to_stash("wood", 40)

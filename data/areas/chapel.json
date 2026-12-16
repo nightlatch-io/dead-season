@@ -275,6 +275,15 @@
       32
      ],
      "text": "ST. BRAM'S\nall souls welcome"
+    },
+    {
+     "type": "street_sign",
+     "model": "Sign_Triangle",
+     "pos": [
+      3.5,
+      40
+     ],
+     "rot": 0
     }
    ],
    "scatter": [

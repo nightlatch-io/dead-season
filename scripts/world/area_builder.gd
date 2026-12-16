@@ -216,6 +216,21 @@ func _prop(p: Dictionary) -> void:
 			_place(Props.shop(p), p); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.75
 		"barn":
 			_place(Props.barn(p), p); big = 10
+		"street_sign":
+			# stop / no parking / warning signs and traffic lights (Modular Street kit, CC0)
+			var kind: String = p.get("model", "Sign_Stop")
+			var sm := Props.street_model(kind, 4.0 if kind.begins_with("Traffic") else 5.0)
+			if sm == null:
+				return
+			Props.col_cyl(Props.body(sm), 0.12, 3.0, Vector3(0, 1.5, 0))
+			_place(sm, p); big = 0.8
+		"farm":
+			# silo, well, water tower, windmill... (Quaternius Farm Buildings, CC0)
+			var fm := Props.farm_model(p.get("model", "Well"), float(p.get("scale", 1.0)))
+			if fm == null:
+				return
+			Props.col_cyl(Props.body(fm), float(p.get("radius", 1.0)), 4.0, Vector3(0, 2.0, 0))
+			_place(fm, p); big = float(p.get("radius", 1.0)) + 1.0
 		"church":
 			_place(Props.church(p), p); big = 16
 		"gas_station":

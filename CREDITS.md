@@ -8,6 +8,10 @@ By Quaternius (quaternius.com), released under CC0 1.0 (public domain):
 - Universal Animation Library 1 and 2 (`assets/models/anims/`)
 - Stylized Nature MegaKit: trees, rocks, bushes, flowers, ferns, mushrooms, pebbles (`assets/models/nature/`)
 - Fantasy Props MegaKit: crates, barrels, cabinets, clutter (`assets/models/props/`)
+- Low Poly Cars: abandoned and wrecked cars, repainted (`assets/models/cars/`)
+- Low Poly Farm Buildings: barn, silo, well, water tower, windmill, chicken coop (`assets/models/farm/`)
+- Low Poly Modular Street: street lamps, road signs, traffic lights (`assets/models/street/`)
+- Downtown City MegaKit: brick shop facades, windows, doors, cornices; textures downscaled to 1024 px (`assets/models/town/`)
 
 ## Textures (CC0)
 From Poly Haven (polyhaven.com), CC0 1.0: ground, bark, plank, plaster, roof, stone,

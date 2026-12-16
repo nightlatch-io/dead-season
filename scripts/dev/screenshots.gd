@@ -39,6 +39,9 @@ func run(dir: String) -> void:
 		await wait(4.0)
 		await shot("01c_updates")
 		up.queue_free()
+	if "--art" in OS.get_cmdline_user_args():
+		await _art_tour(main)
+		return
 	if "--bar" in OS.get_cmdline_user_args():
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--size="):
@@ -122,6 +125,51 @@ func run(dir: String) -> void:
 	game.open_menu.add_child(OptionsPanel.new())
 	await wait(1.0)
 	await shot("10_options")
+	get_tree().quit()
+
+
+## Fixed views for judging the art: the same spots every run, for before/after.
+const ART_SPOTS := [
+	["homestead", Vector3(-22, 0, 14), "a1_barn"],
+	["homestead", Vector3(-2, 0, 36), "a2_lane_car"],
+	["homestead", Vector3(20, 0, 10), "a3_watertower"],
+	["market", Vector3(0, 0, 2), "a4_market"],
+	["market", Vector3(-24, 0, 2), "a5_market_west"],
+	["market", Vector3(-16, 0, -8), "a5b_shop_front"],
+	["market", Vector3(18, 0, 9), "a5c_shop_south"],
+	["outskirts", Vector3(0, 0, 10), "a6_outskirts"],
+	["outskirts", Vector3(-6, 0, -26), "a7_gas"],
+	["chapel", Vector3(0, 0, 18), "a8_chapel"],
+	["market", Vector3(-16, 0, -18), "a9_inside_shop"],
+	["market", Vector3(-16, 0, -12.8), "a10_under_awning"],
+	["outskirts", Vector3(-5.5, 0, 2), "a11_under_canopy"],
+	["outskirts", Vector3(-14, 0, 2), "a12_inside_gas"],
+]
+
+
+func _art_tour(main: Node) -> void:
+	main.new_game("mara")
+	await wait(2.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	game.hud.visible = false
+	Narrator.stop()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--paint="):     # A/B the post filter (in memory only)
+			Settings.data["painterly"] = int(a.get_slice("=", 1))
+			game._apply_settings()
+	var cur := "homestead"
+	for sp in ART_SPOTS:
+		if sp[0] != cur:
+			game.load_area(sp[0], Vector2.INF)
+			cur = sp[0]
+			await wait(3.0)
+		GameState.set_time(GameState.day, 11.0 * 60)
+		GameState.set_weather("clear")
+		game.local_player.global_position = sp[1]
+		game.cam_dist = 24.0
+		Narrator.stop()
+		await wait(2.5)
+		await shot(sp[2])
 	get_tree().quit()
 
 
