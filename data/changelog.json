@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.3.2",
+  "build": 7,
+  "notes": [
+   "New action bar along the bottom of the screen: pack, weapon, quick use, light, map, journal and menu, all clickable, each with its key or Xbox button",
+   "Click to move with the mouse: click the ground to walk, click a walker to attack it, click a crate to search it, Shift + click to swing in place. WASD and the controller still work; you can turn it off in Options",
+   "New map: press M or use the bar (also a tab in the journal)",
+   "Subtitles now sit above the bar"
+  ]
+ },
+ {
   "version": "0.3.1",
   "build": 6,
   "notes": [
