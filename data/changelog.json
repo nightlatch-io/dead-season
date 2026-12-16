@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.3.0",
+  "build": 5,
+  "notes": [
+   "An update window opens at every launch: it says if you're up to date, downloads anything new, and lists what changed",
+   "Includes everything from 0.2.1 and 0.2.2"
+  ]
+ },
+ {
   "version": "0.2.2",
   "build": 4,
   "notes": [
