@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.2",
+  "build": 4,
+  "notes": [
+   "The update status now shows on the title screen",
+   "Fixes an update being undone after two launches"
+  ]
+ },
+ {
   "version": "0.2.1",
   "build": 3,
   "notes": [
