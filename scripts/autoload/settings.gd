@@ -47,8 +47,8 @@ var data := {
 	"sdfgi": false,
 	"painterly": 1,              # 0 off, 1 subtle, 2 strong oil-paint filter
 	"film_grain": 0.35,
-	"ink": 0.55,
-	"post_saturation": 0.6,
+	"ink": 0.4,
+	"post_saturation": 1.0,
 	"vignette": 0.45,
 	"dof": true,
 	"foliage": 1.0,              # scatter/grass density multiplier
@@ -145,6 +145,9 @@ func load_settings() -> void:
 			data["vol_music"] = minf(float(data["vol_music"]), 0.35)
 			data["vol_ui"] = minf(float(data["vol_ui"]), 0.5)
 			data["voice_fallback"] = false
+			# richer colour, lighter ink lines
+			data["post_saturation"] = maxf(float(data.get("post_saturation", 1.0)), 1.0)
+			data["ink"] = minf(float(data.get("ink", 0.4)), 0.4)
 		data["settings_version"] = 3
 	_apply_audio()
 

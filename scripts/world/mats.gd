@@ -20,9 +20,9 @@ const TEX := {
 	"rust": ["rusty_metal_02", 0.6, 0.1, 0.8],
 	"cloth": ["hessian_230", 1.2, 0.7, 0.6],
 	"bark": ["bark_brown_02", 0.6, 0.2, 1.0],
-	"road_asphalt": ["asphalt_03", 0.18, 0.15, 0.8],
+	"road_asphalt": ["worn_asphalt", 0.18, 0.1, 0.8],
 	"road_town": ["road_damaged", 0.16, 0.1, 0.8],
-	"road_dirt": ["muddy_tracks", 0.16, 0.1, 1.0],
+	"road_dirt": ["grass_path_2", 0.16, 0.05, 1.0],
 	"cobble": ["overgrown_concrete_pavers", 0.22, 0.15, 1.0],
 	"earth": ["farm_soil", 0.4, 0.1, 1.0],
 	"soil": ["farm_soil", 0.4, 0.1, 1.0],
@@ -104,31 +104,38 @@ static func ground(palette: String) -> ShaderMaterial:
 	m.shader = _ground
 	m.set_shader_parameter("noise_tex", noise())
 	if textures_on():
-		var sets := {"grass": "leafy_grass", "dirt": "brown_mud_leaves_01", "mud": "muddy_tracks", "stone": "gravel_road", "snow": "snow_02"}
+		# every district gets its own ground: farm grass and tilled earth at home,
+		# gravel shoulders on the highway, cracked concrete in town, leaf litter on the hill
+		var sets := {"grass": "leafy_grass", "dirt": "raked_dirt", "mud": "muddy_tracks", "stone": "stony_dirt_path", "snow": "snow_02"}
 		match palette:
 			"town":
-				sets["grass"] = "withered_grass"
-				sets["dirt"] = "dirt"
+				sets = {"grass": "withered_grass", "dirt": "cracked_concrete", "mud": "concrete_moss", "stone": "rubble", "snow": "snow_02"}
 			"hill":
-				sets["grass"] = "sparse_grass"
-				sets["dirt"] = "forest_floor"
+				sets = {"grass": "forest_ground_04", "dirt": "forest_leaves_02", "mud": "leaves_forest_ground", "stone": "lichen_rock", "snow": "snow_02"}
+			"roadside":
+				sets = {"grass": "sparse_grass", "dirt": "stony_dirt_path", "mud": "brown_mud", "stone": "gravel_road", "snow": "snow_02"}
 		m.set_shader_parameter("use_tex", true)
 		for k in sets:
 			m.set_shader_parameter(k + "_tex", tex(sets[k], "albedo"))
 			m.set_shader_parameter(k + "_nrm", tex(sets[k], "normal"))
 	match palette:
 		"town":
-			m.set_shader_parameter("grass", Color(0.22, 0.25, 0.14))
-			m.set_shader_parameter("dirt", Color(0.27, 0.25, 0.22))
-			m.set_shader_parameter("grass_amount", 0.35)
+			m.set_shader_parameter("grass", Color(0.3, 0.34, 0.18))
+			m.set_shader_parameter("dirt", Color(0.36, 0.36, 0.36))
+			m.set_shader_parameter("stone", Color(0.4, 0.38, 0.36))
+			m.set_shader_parameter("grass_amount", 0.4)
 		"hill":
-			m.set_shader_parameter("grass", Color(0.2, 0.24, 0.13))
-			m.set_shader_parameter("dirt", Color(0.25, 0.21, 0.17))
-			m.set_shader_parameter("grass_amount", 0.65)
+			m.set_shader_parameter("grass", Color(0.22, 0.32, 0.14))
+			m.set_shader_parameter("dirt", Color(0.36, 0.24, 0.14))
+			m.set_shader_parameter("grass_amount", 0.6)
 		"roadside":
-			m.set_shader_parameter("grass_amount", 0.55)
+			m.set_shader_parameter("grass", Color(0.3, 0.36, 0.16))
+			m.set_shader_parameter("dirt", Color(0.36, 0.32, 0.26))
+			m.set_shader_parameter("grass_amount", 0.6)
 		_:
-			m.set_shader_parameter("grass_amount", 0.7)
+			m.set_shader_parameter("grass", Color(0.24, 0.36, 0.14))
+			m.set_shader_parameter("dirt", Color(0.3, 0.22, 0.15))
+			m.set_shader_parameter("grass_amount", 0.72)
 	return m
 
 

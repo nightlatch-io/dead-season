@@ -130,6 +130,7 @@ func _build_ui() -> void:
 	menu.add_child(UIKit.button("Join Co-op Game", func(): _sub(LobbyPanel.new()), 380))
 	menu.add_child(UIKit.button("Options", func(): _sub(OptionsPanel.new()), 380))
 	menu.add_child(UIKit.button("Mods & Developer Tools", func(): _sub(ModsPanel.new()), 380))
+	menu.add_child(UIKit.button("Credits", func(): _sub(CreditsPanel.new()), 380))
 	menu.add_child(UIKit.button("Quit", func(): get_tree().quit(), 380))
 	var ver := UIKit.label("v%s  ·  Godot %s  ·  %d mod(s) loaded%s" % [SaveSystem.GAME_VERSION, Engine.get_version_info()["string"], Content.loaded_mods.size(),
 		("  ·  %d content warning(s): see Mods & Developer Tools" % Content.errors.size()) if Content.errors.size() > 0 else ""], 15, UIKit.MUTED)

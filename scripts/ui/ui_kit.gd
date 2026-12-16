@@ -4,10 +4,10 @@ class_name UIKit
 
 const GOLD := Color(0.79, 0.64, 0.36)
 const GOLD_DIM := Color(0.55, 0.44, 0.26)
-const INK := Color(0.07, 0.055, 0.045, 0.94)
-const PAPER := Color(0.86, 0.8, 0.68)
+const INK := Color(0.055, 0.065, 0.085, 0.94)
+const PAPER := Color(0.92, 0.88, 0.8)
 const BLOOD := Color(0.62, 0.12, 0.08)
-const MUTED := Color(0.62, 0.58, 0.5)
+const MUTED := Color(0.64, 0.66, 0.7)
 
 static var _theme: Theme
 static var title_font: FontFile
@@ -24,27 +24,20 @@ static func theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = body_font
 	t.default_font_size = 22
-	var panel := _box(INK, GOLD_DIM, 2, 6)
-	panel.content_margin_left = 18
-	panel.content_margin_right = 18
-	panel.content_margin_top = 14
-	panel.content_margin_bottom = 14
-	panel.shadow_color = Color(0, 0, 0, 0.6)
-	panel.shadow_size = 14
+	# framed art from tools/gen_ui_art.py: outlined slate plates with brass trim
+	var panel := art("panel", 34, 30, 24)
 	t.set_stylebox("panel", "PanelContainer", panel)
 	t.set_stylebox("panel", "Panel", panel)
 	# buttons
-	var normal := _box(Color(0.12, 0.09, 0.07, 0.9), Color(0.3, 0.24, 0.16), 1, 3)
-	var hover := _box(Color(0.22, 0.15, 0.09, 0.95), GOLD, 2, 3)
-	var focus := _box(Color(0.28, 0.18, 0.1, 0.95), GOLD, 3, 3)
-	focus.draw_center = false
-	var pressed := _box(Color(0.35, 0.12, 0.08, 0.95), GOLD, 2, 3)
-	var disabled := _box(Color(0.08, 0.07, 0.06, 0.7), Color(0.2, 0.18, 0.15), 1, 3)
-	for k in [normal, hover, pressed, disabled]:
-		k.content_margin_left = 16
-		k.content_margin_right = 16
-		k.content_margin_top = 8
-		k.content_margin_bottom = 8
+	var normal := art("btn", 16, 20, 10)
+	var hover := art("btn_hover", 16, 20, 10)
+	var focus := art("btn_focus", 20, 20, 10)
+	focus.expand_margin_left = 4
+	focus.expand_margin_right = 4
+	focus.expand_margin_top = 4
+	focus.expand_margin_bottom = 4
+	var pressed := art("btn_pressed", 16, 20, 10)
+	var disabled := art("btn_disabled", 16, 20, 10)
 	for cls in ["Button", "OptionButton", "CheckButton", "CheckBox", "MenuButton"]:
 		t.set_stylebox("normal", cls, normal)
 		t.set_stylebox("hover", cls, hover)
@@ -83,11 +76,11 @@ static func theme() -> Theme:
 	t.set_stylebox("fill", "ProgressBar", _box(GOLD_DIM, GOLD_DIM, 0, 2))
 	t.set_font_size("font_size", "ProgressBar", 14)
 	# tabs
-	t.set_stylebox("tab_selected", "TabContainer", _pad(_box(Color(0.25, 0.16, 0.09, 0.95), GOLD, 2, 3), 16, 6))
-	t.set_stylebox("tab_unselected", "TabContainer", _pad(_box(Color(0.1, 0.08, 0.06, 0.9), Color(0.25, 0.2, 0.14), 1, 3), 16, 6))
-	t.set_stylebox("tab_hovered", "TabContainer", _pad(_box(Color(0.18, 0.12, 0.08, 0.95), GOLD_DIM, 1, 3), 16, 6))
-	t.set_stylebox("tab_focus", "TabContainer", _box(Color(0, 0, 0, 0), GOLD, 2, 3))
-	t.set_stylebox("panel", "TabContainer", _pad(_box(Color(0.06, 0.05, 0.04, 0.9), GOLD_DIM, 1, 4), 14, 10))
+	t.set_stylebox("tab_selected", "TabContainer", art("tab_on", 16, 20, 8))
+	t.set_stylebox("tab_unselected", "TabContainer", art("tab_off", 16, 20, 8))
+	t.set_stylebox("tab_hovered", "TabContainer", art("btn_hover", 16, 20, 8))
+	t.set_stylebox("tab_focus", "TabContainer", _box(Color(0, 0, 0, 0), Color(1, 0.8, 0.45), 2, 6))
+	t.set_stylebox("panel", "TabContainer", art("row", 14, 16, 12))
 	t.set_constant("side_margin", "TabContainer", 6)
 	t.set_font("font", "TabContainer", heading_font)
 	t.set_font_size("font_size", "TabContainer", 20)
@@ -129,6 +122,21 @@ static func theme() -> Theme:
 	t.set_stylebox("grabber_highlight", "VScrollBar", _box(GOLD, GOLD, 0, 2))
 	_theme = t
 	return t
+
+
+## A 9-slice StyleBoxTexture from assets/ui/<name>.png.
+static func art(name: String, margin: float, pad_h := 16.0, pad_v := 10.0) -> StyleBoxTexture:
+	var s := StyleBoxTexture.new()
+	s.texture = load("res://assets/ui/%s.png" % name)
+	s.texture_margin_left = margin
+	s.texture_margin_right = margin
+	s.texture_margin_top = margin
+	s.texture_margin_bottom = margin
+	s.content_margin_left = pad_h
+	s.content_margin_right = pad_h
+	s.content_margin_top = pad_v
+	s.content_margin_bottom = pad_v
+	return s
 
 
 static func _box(bg: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat:
@@ -199,14 +207,98 @@ static func rich(bbcode: String) -> RichTextLabel:
 	return r
 
 
-static func bar(color: Color, max_v := 100.0) -> ProgressBar:
-	var p := ProgressBar.new()
+static func bar(color: Color, max_v := 100.0, icon_name := "") -> FramedBar:
+	var p := FramedBar.new()
 	p.max_value = max_v
-	p.show_percentage = false
-	p.custom_minimum_size = Vector2(160, 14)
-	var fill := _box(color, color.lightened(0.2), 0, 2)
-	p.add_theme_stylebox_override("fill", fill)
+	p.color = color
+	p.custom_minimum_size = Vector2(160, 18)
+	if icon_name != "":
+		p.icon = icon(icon_name)
 	return p
+
+
+## Large white icon for a resource, item or status (assets/icons/<name>.png).
+static func icon(name: String) -> Texture2D:
+	var p := "res://assets/icons/%s.png" % name
+	return load(p) if ResourceLoader.exists(p) else null
+
+
+const ICON_TINT := {
+	"wood": Color(0.93, 0.7, 0.42), "firewood": Color(0.95, 0.55, 0.3), "scrap": Color(0.68, 0.78, 0.9),
+	"cloth": Color(0.92, 0.88, 0.78), "parts": Color(0.78, 0.8, 0.84), "fuel": Color(0.95, 0.4, 0.32),
+	"seeds": Color(0.55, 0.85, 0.45), "food": Color(0.98, 0.72, 0.35), "drink": Color(0.45, 0.75, 1.0),
+	"medical": Color(1.0, 0.45, 0.45), "ammo": Color(0.95, 0.82, 0.45), "misc": Color(0.85, 0.85, 0.85),
+}
+
+
+static func item_tint(id: String) -> Color:
+	if ICON_TINT.has(id):
+		return ICON_TINT[id]
+	var cat: String = Content.item(id).get("category", "misc")
+	if cat == "material":
+		cat = "misc"
+	return ICON_TINT.get(cat, Color(0.9, 0.9, 0.9))
+
+
+## An item shown as a big tinted icon with its count under or beside it.
+## need > 0 shows "have/need", red when short.
+static func item_chip(id: String, count: int, need := -1, icon_px := 44) -> Control:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tr := TextureRect.new()
+	tr.texture = icon(id)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(icon_px, icon_px)
+	tr.modulate = item_tint(id)
+	tr.tooltip_text = Content.item(id).get("name", id)
+	box.add_child(tr)
+	var txt := str(count) if need < 0 else "%d/%d" % [count, need]
+	var col := PAPER if need < 0 or count >= need else Color(1.0, 0.45, 0.38)
+	var l := label(txt, int(icon_px * 0.5), col, heading_font)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.add_child(l)
+	return box
+
+
+## A menu button led by the item's big tinted icon.
+static func item_button(id: String, text: String, cb: Callable, min_w := 500) -> Button:
+	var b := button(text, cb, min_w)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.icon = icon(id)
+	b.add_theme_constant_override("icon_max_width", 40)
+	b.add_theme_constant_override("h_separation", 14)
+	var t := item_tint(id)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_focus_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		b.add_theme_color_override(k, t)
+	b.add_theme_color_override("icon_disabled_color", t * Color(1, 1, 1, 0.4))
+	b.custom_minimum_size.y = 56
+	return b
+
+
+## A grid of item chips, e.g. everything in the stash.
+static func item_grid(items: Dictionary, columns := 6, icon_px := 44) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 26)
+	g.add_theme_constant_override("v_separation", 10)
+	for id in items:
+		g.add_child(item_chip(id, int(items[id]), -1, icon_px))
+	return g
+
+
+## A row of item chips for a cost: {"wood": 20, "scrap": 10} against what's in the stash.
+static func cost_row(cost: Dictionary, icon_px := 40) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id in cost:
+		row.add_child(item_chip(id, GameState.stash_count(id), int(cost[id]), icon_px))
+	return row
 
 
 static func centered_overlay(parent: Node, dim := 0.6) -> Control:

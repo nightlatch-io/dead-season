@@ -755,11 +755,12 @@ func receive_loot(cid: String, items: Dictionary) -> void:
 		hud.toast("Nothing useful.", "info")
 		mark_container_visual(cid)
 		return
-	var lines := []
+	var lines := {}
 	var left := {}
 	for it in items.keys():
 		var got := local_player.add_to_pack(it, int(items[it]))
-		lines.append(UIKit.item_line(it, got))
+		if got > 0:
+			lines[it] = got
 		if got < int(items[it]):
 			left[it] = int(items[it]) - got
 		GameState.stats["items_found"] = int(GameState.stats.get("items_found", 0)) + got

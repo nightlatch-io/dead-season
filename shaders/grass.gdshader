@@ -19,9 +19,11 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 tip = foliage_tint.rgb * 1.05;
-	float tl = dot(tip, vec3(0.3, 0.59, 0.11));
-	tip = mix(vec3(tl), tip, 0.7);
+	// patches of green and straw-gold grass, so fields aren't one flat colour
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float patch = 0.5 + 0.5 * sin(wp.x * 0.13 + sin(wp.z * 0.09) * 2.0) * cos(wp.z * 0.11);
+	vec3 green = vec3(0.34, 0.52, 0.17);
+	vec3 tip = mix(green, foliage_tint.rgb * 1.2, 0.35 + 0.4 * patch);
 	ALBEDO = mix(root.rgb, tip, clamp(h * 1.8, 0.0, 1.0));
 	ROUGHNESS = 0.9;
 	BACKLIGHT = vec3(0.25, 0.3, 0.1);

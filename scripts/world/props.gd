@@ -629,22 +629,33 @@ static func nature(name: String, r: RandomNumberGenerator, scale_range := Vector
 	return root
 
 
-## Leaves follow the season's foliage colour (green, then rust, then bare).
+## Leaves follow the season's foliage colour (green, then rust, then bare), with
+## each tree a little different: autumn mixes orange, red, gold and late green.
 static func _season_tint(n: Node) -> void:
 	var fol: Color = Content.color(GameState.season().get("foliage", "#5a7a2a")) if GameState.has_method("season") else Color(0.35, 0.48, 0.16)
+	var sname: String = str(GameState.season().get("name", "")) if GameState.has_method("season") else ""
+	var hue := fol.h
+	if sname.begins_with("Autumn"):
+		hue = [0.07, 0.03, 0.11, 0.0, 0.2][randi() % 5]
+	else:
+		hue = fposmod(hue + randf_range(-0.035, 0.035), 1.0)
+	var variant := 0 if sname.begins_with("Autumn") else randi() % 3
+	var tint := Color.from_hsv(hue, clampf(fol.s * 1.25 + 0.15, 0.35, 0.8), clampf(fol.v * 1.15 + randf_range(-0.06, 0.06), 0.3, 0.8))
+	if sname.begins_with("Winter"):
+		tint = Color.from_hsv(fol.h, 0.12, 0.45)
 	for c in n.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = c
 		for i in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(i)
 			if mat is BaseMaterial3D and ("Leaf" in mat.resource_name or "Leaves" in mat.resource_name or "Grass" in mat.resource_name):
-				var k := "%s|%s" % [mat.resource_name, fol.to_html()]
+				var col := tint
+				if "Grass" in mat.resource_name:
+					# grass stays grassy: green, straw-gold in autumn, grey-green in winter
+					col = Color.from_hsv(0.13 if sname.begins_with("Autumn") else 0.24, 0.45 if not sname.begins_with("Winter") else 0.15, 0.55)
+				var k := "%s|%s|%d" % [mat.resource_name, col.to_html(), variant]
 				if not _leaf_mats.has(k):
 					var d: BaseMaterial3D = mat.duplicate()
-					var lum := maxf(fol.get_luminance(), 0.05)
-					var t := Color(fol.r / lum, fol.g / lum, fol.b / lum) * 0.55
-					var tc := Color(1, 1, 1).lerp(t, 0.55)
-					var cl := tc.get_luminance()
-					d.albedo_color = Color(cl, cl, cl).lerp(tc, 0.6) * 0.72
+					d.albedo_color = Color(col.r, col.g, col.b, 1.0) * 1.35
 					d.albedo_color.a = 1.0
 					_leaf_mats[k] = d
 				mi.set_surface_override_material(i, _leaf_mats[k])

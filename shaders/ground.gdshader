@@ -44,7 +44,7 @@ void fragment() {
 	float mid = texture(noise_tex, p * 0.06 + 3.1).r;
 	float fine = texture(noise_tex, p * 0.35 + 7.7).r;
 	float speck = texture(noise_tex, p * 1.3 + 1.3).r;
-	vec3 gc = mix(grass.rgb, foliage_tint.rgb * 0.7, 0.3);
+	vec3 gc = mix(grass.rgb, foliage_tint.rgb * 0.7, 0.12);
 	float gm = smoothstep(0.5 - grass_amount * 0.5, 0.75 - grass_amount * 0.4, big * 0.7 + mid * 0.3);
 	float mm = smoothstep(0.62, 0.8, mid) * (1.0 - gm) * 0.8;
 	float sm = smoothstep(0.78, 0.86, speck) * 0.6;

@@ -105,9 +105,7 @@ func _buildings(box: VBoxContainer) -> void:
 				btn.disabled = not GameState.can_afford(nxt.get("cost", {}))
 				UIKit.speak_on_focus(btn, b.get("desc", ""))
 				right.add_child(btn)
-				var c := UIKit.rich(_cost_text(nxt.get("cost", {})))
-				c.add_theme_font_size_override("normal_font_size", 19)
-				right.add_child(c)
+				right.add_child(UIKit.cost_row(nxt.get("cost", {})))
 		box.add_child(row)
 		box.add_child(HSeparator.new())
 
@@ -199,11 +197,15 @@ func _workshop(box: VBoxContainer) -> void:
 		var needs: Dictionary = r[1]
 		var gives: int = r[2]
 		var req_tier: int = r[3]
-		var b := UIKit.button("Craft %d x %s   (%s)%s" % [gives, Content.item_name(id), _plain_cost(needs), "" if tier >= req_tier else "  - needs workshop tier %d" % req_tier],
-			func(): GameState.req("craft", [id]), 820)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 24)
+		var b := UIKit.item_button(id, "Make %d %s%s" % [gives, Content.item_name(id), "" if tier >= req_tier else "  (better workshop)"],
+			func(): GameState.req("craft", [id]), 460)
 		b.disabled = tier < req_tier or not GameState.can_afford(needs)
-		box.add_child(b)
+		UIKit.speak_on_focus(b, Content.item(id).get("desc", ""))
+		row.add_child(b)
+		row.add_child(UIKit.cost_row(needs, 34))
+		box.add_child(row)
 
 
 func _plain_cost(c: Dictionary) -> String:
@@ -223,7 +225,9 @@ func _overview(box: VBoxContainer) -> void:
 		int(ceil(people * float(s.get("firewood_per_survivor", 0.5)) / maxf(1.0, GameState.bonus("warmth") * 0.5))), s.get("name", "")]
 	t += "[b]Produces[/b] water %d, garden %d x%.1f (season), firewood %d, preserves %d\n\n" % [int(GameState.bonus("water_per_day")), int(GameState.bonus("food_per_day")),
 		float(s.get("garden_mult", 1)), int(GameState.bonus("firewood_per_day")), int(GameState.bonus("preserve_per_day"))]
-	t += "[b]Stash[/b]\n"
-	for it in GameState.all_stash_items():
-		t += UIKit.item_line(it, GameState.stash_count(it)) + "\n"
 	box.add_child(UIKit.rich(t))
+	box.add_child(UIKit.label("Stash", 22, UIKit.GOLD, UIKit.heading_font))
+	var st := {}
+	for it in GameState.all_stash_items():
+		st[it] = GameState.stash_count(it)
+	box.add_child(UIKit.item_grid(st, 6))

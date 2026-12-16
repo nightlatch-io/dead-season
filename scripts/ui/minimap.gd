@@ -11,9 +11,11 @@ var _t := 0.0
 
 const BG := Color(0.06, 0.055, 0.05, 0.78)
 const RIM := Color(0.79, 0.64, 0.36, 0.9)
-const ROAD := Color(0.42, 0.4, 0.36, 0.9)
-const BUILDING := Color(0.55, 0.5, 0.42, 0.95)
-const WALL := Color(0.62, 0.46, 0.26, 0.95)
+const ROAD := Color(0.6, 0.63, 0.68, 0.85)
+const BUILDING := Color(0.82, 0.68, 0.48, 0.95)
+const WALL := Color(0.92, 0.62, 0.28, 0.95)
+static var _disc: Texture2D
+static var _ring: Texture2D
 const ZOMBIE := Color(0.85, 0.22, 0.16)
 const FRIEND := Color(0.55, 0.8, 0.45)
 const LOOT := Color(0.85, 0.72, 0.4)
@@ -38,13 +40,16 @@ func _to_map(world: Vector3, center: Vector3, rot: float, r: float) -> Vector2:
 func _draw() -> void:
 	if game == null or game.local_player == null or not is_instance_valid(game.local_player):
 		return
-	var r := minf(size.x, size.y) / 2.0 - 4.0
+	if _disc == null:
+		_disc = load("res://assets/ui/minimap_disc.png")
+		_ring = load("res://assets/ui/minimap_ring.png")
+	# the map sits inside the brass ring's opening (84% of the texture)
+	var r := minf(size.x, size.y) / 2.0 * 0.83
 	var c := size / 2.0
 	var me: Vector3 = game.local_player.global_position
 	# rotate so camera-forward points up: camera forward on XZ is (-sin(yaw), -cos(yaw))
 	var rot: float = game.cam_yaw()
-	draw_circle(c, r + 3.0, Color(0, 0, 0, 0.5))
-	draw_circle(c, r, BG)
+	draw_texture_rect(_disc, Rect2(c - Vector2(r, r) * 1.04, Vector2(r, r) * 2.08), false)
 	var b: AreaBuilder = game.builder
 	if b:
 		for rd in b.roads:
@@ -122,10 +127,14 @@ func _draw() -> void:
 	var l := c + Vector2.from_angle(ang + 2.5) * 6.5
 	var rr := c + Vector2.from_angle(ang - 2.5) * 6.5
 	draw_colored_polygon(PackedVector2Array([tip, l, c + Vector2.from_angle(ang) * -2.0, rr]), Color(1, 0.97, 0.9))
-	draw_arc(c, r, 0, TAU, 64, RIM, 2.0, true)
-	# north tick
-	var n := c + Vector2(0, -1).rotated(rot) * (r - 1)
-	draw_circle(n, 3.0, RIM)
+	var full := minf(size.x, size.y)
+	draw_texture_rect(_ring, Rect2(c - Vector2(full, full) / 2.0, Vector2(full, full)), false)
+	# "N" riding on the ring where north is
+	var n := c + Vector2(0, -1).rotated(rot) * (full / 2.0 * 0.915)
+	draw_circle(n, 11.0, Color(0.06, 0.07, 0.09))
+	draw_arc(n, 11.0, 0, TAU, 24, Color(0.95, 0.8, 0.5), 2.0, true)
+	var f: Font = UIKit.heading_font if UIKit.heading_font else ThemeDB.fallback_font
+	draw_string(f, n + Vector2(-6, 6), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 0.88, 0.6))
 
 
 func _diamond(p: Vector2, s: float, col: Color) -> void:

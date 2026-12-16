@@ -1,0 +1,15 @@
+{
+ "bar_fill": 10,
+ "bar_frame": 14,
+ "bar_glass": 14,
+ "btn": 16,
+ "btn_disabled": 16,
+ "btn_focus": 20,
+ "btn_hover": 16,
+ "btn_pressed": 16,
+ "panel": 34,
+ "plate": 18,
+ "row": 14,
+ "tab_off": 16,
+ "tab_on": 16
+}

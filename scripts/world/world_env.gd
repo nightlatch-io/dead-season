@@ -167,7 +167,7 @@ func _process(delta: float) -> void:
 	env.fog_density = lerpf(env.fog_density, clampf(fog * 10.0, 0.2, 0.85), clampf(delta, 0, 1))
 	env.fog_depth_begin = lerpf(env.fog_depth_begin, 36.0 - fog * 110.0, clampf(delta, 0, 1))
 	env.fog_depth_end = lerpf(env.fog_depth_end, 40.0 + 2.2 / maxf(fog, 0.005), clampf(delta, 0, 1))
-	env.fog_light_color = Color(0.05, 0.06, 0.1).lerp(Color(0.46, 0.49, 0.52).lerp(Color(0.62, 0.45, 0.33), golden * 0.6), day)
+	env.fog_light_color = Color(0.05, 0.06, 0.1).lerp(Color(0.48, 0.53, 0.58).lerp(Color(0.7, 0.56, 0.46), golden * 0.35), day)
 	env.fog_light_energy = 1.0
 	env.volumetric_fog_albedo = Color(0.6, 0.6, 0.65)
 	env.volumetric_fog_emission = Color(0.0, 0.0, 0.0)

@@ -58,8 +58,67 @@ func build(def: Dictionary) -> Node3D:
 	avoid_points.append([_v2(def.get("player_spawn", [0, 0])), 4.0])
 	for s in def.get("scatter", []):
 		_scatter(s, size)
+	_ground_cover(size, def.get("ground", "farmland"))
 	_bounds(size)
 	return root
+
+
+## Small plants, flowers, mushrooms and stones that give each district its own
+## floor: wildflowers and clover round the farm, tall weeds and gravel on the
+## highway, weeds and broken stone in town, ferns and fungi on the chapel hill.
+const COVER := {
+	"farmland": [["Flower_3_Group", 4], ["Flower_4_Group", 4], ["Clover_1", 5], ["Clover_2", 4], ["Grass_Common_Tall", 6],
+		["Grass_Wispy_Tall", 5], ["Bush_Common_Flowers", 2], ["Plant_1", 2], ["Pebble_Round_2", 2]],
+	"roadside": [["Grass_Wispy_Tall", 8], ["Grass_Common_Tall", 6], ["Plant_7", 3], ["Flower_4_Single", 3], ["Flower_3_Single", 2],
+		["Pebble_Round_1", 3], ["Pebble_Round_3", 3], ["Pebble_Square_2", 2], ["Bush_Common", 2]],
+	"town": [["Grass_Common_Short", 7], ["Grass_Wispy_Short", 5], ["Clover_1", 3], ["Plant_1", 3], ["Pebble_Square_1", 4],
+		["Pebble_Square_3", 4], ["Pebble_Square_5", 3], ["Flower_4_Single", 1]],
+	"hill": [["Fern_1", 8], ["Mushroom_Common", 4], ["Mushroom_Laetiporus", 2], ["Clover_2", 4], ["Plant_7_Big", 3],
+		["Pebble_Round_4", 3], ["Pebble_Round_5", 3], ["Flower_3_Single", 2], ["Grass_Wispy_Short", 4]],
+}
+
+
+func _ground_cover(size: Vector2, palette: String) -> void:
+	var table: Array = COVER.get(palette, COVER["farmland"])
+	var season_id: String = GameState.season().get("id", "autumn")
+	var total := 0
+	for e in table:
+		total += int(e[1])
+	var count := int(size.x * size.y / 16.0 * foliage)
+	if season_id == "winter":
+		count = int(count * 0.25)
+	var r := Props.rng_for(int(area.get("seed", 1)) * 77 + 5)
+	var holder := Node3D.new()
+	holder.name = "GroundCover"
+	root.add_child(holder)
+	var placed := 0
+	var tries := 0
+	while placed < count and tries < count * 6:
+		tries += 1
+		# clumps: most pieces land near the one before
+		var p := Vector2(r.randf_range(-size.x / 2, size.x / 2), r.randf_range(-size.y / 2, size.y / 2))
+		if _blocked(p, 0.0, true):
+			continue
+		var roll := r.randi() % total
+		var pick: String = table[0][0]
+		for e in table:
+			roll -= int(e[1])
+			if roll < 0:
+				pick = e[0]
+				break
+		if season_id == "winter" and (pick.begins_with("Flower") or pick.begins_with("Mushroom")):
+			continue
+		if season_id == "autumn" and pick.begins_with("Flower") and r.randf() < 0.6:
+			continue
+		# the Quaternius plants are modelled large; keep flowers and stones ankle-high
+		var sc := Vector2(0.75, 1.1) if pick.begins_with("Grass") else Vector2(0.35, 0.6)
+		var n := Props.nature(pick, r, sc)
+		if n == null:
+			continue
+		n.position = Vector3(p.x, 0, p.y)
+		n.rotation.y = r.randf() * TAU
+		holder.add_child(n)
+		placed += 1
 
 
 static func _v2(a) -> Vector2:

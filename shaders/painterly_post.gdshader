@@ -13,9 +13,9 @@ uniform vec3 highlight_tint = vec3(1.04, 1.0, 0.93);
 uniform float damage_flash = 0.0;
 uniform float cold = 0.0;
 // muted war-diary look: drained colour, firmer contrast, charcoal ink edges
-uniform float saturation = 0.6;
+uniform float saturation = 1.0;
 uniform float contrast = 1.12;
-uniform float ink = 0.55;
+uniform float ink = 0.4;
 uniform vec3 paper = vec3(0.92, 0.9, 0.85);
 
 float luma(vec2 uv) {

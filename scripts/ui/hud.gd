@@ -21,14 +21,14 @@ var _goal_diamond: Polygon2D
 var _goal_pointer: Polygon2D
 var weapon_name: Label
 var weapon_ammo: Label
-var weapon_cond: ProgressBar
+var weapon_cond: FramedBar
 var prompt_lbl: RichTextLabel
 var hint_lbl: Label
 var toasts: VBoxContainer
 var banner_box: VBoxContainer
 var banner_title: Label
 var banner_sub: Label
-var progress_bar: ProgressBar
+var progress_bar: FramedBar
 var progress_lbl: Label
 var fade_rect: ColorRect
 var area_box: VBoxContainer
@@ -42,8 +42,10 @@ var _goal_target = null
 var _party_ids: Array = []
 var _need_chips: Dictionary = {}
 
-const NEEDS := [["hunger", "Hungry", Color(0.75, 0.52, 0.2)], ["thirst", "Thirsty", Color(0.35, 0.58, 0.8)],
-	["fatigue", "Tired", Color(0.6, 0.48, 0.72)], ["warmth", "Cold", Color(0.55, 0.75, 0.9)]]
+const NEEDS := [["hunger", "Hungry", Color(0.98, 0.66, 0.28), "hunger"], ["thirst", "Thirsty", Color(0.4, 0.72, 1.0), "thirst"],
+	["fatigue", "Tired", Color(0.72, 0.6, 0.95), "tired"], ["warmth", "Cold", Color(0.6, 0.88, 1.0), "cold"]]
+const HP_COL := Color(0.86, 0.2, 0.17)
+const STAM_COL := Color(0.3, 0.78, 0.7)
 
 
 func _shadowed(l: Control) -> void:
@@ -66,25 +68,15 @@ func _ready() -> void:
 	top_left.add_theme_constant_override("separation", 14)
 	top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(top_left)
-	var frame := PanelContainer.new()
-	var fst := StyleBoxFlat.new()
-	fst.bg_color = Color(0.1, 0.09, 0.08, 0.9)
-	fst.border_color = UIKit.GOLD_DIM
-	fst.set_border_width_all(3)
-	fst.set_corner_radius_all(56)
-	frame.add_theme_stylebox_override("panel", fst)
-	frame.custom_minimum_size = Vector2(112, 112)
-	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var frame := _portrait_frame(124)
 	top_left.add_child(frame)
-	portrait = TextureRect.new()
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	portrait.custom_minimum_size = Vector2(112, 112)
-	frame.add_child(portrait)
+	portrait = frame.get_meta("tex")
 	portrait_initial = UIKit.label("", 48, UIKit.GOLD, UIKit.title_font)
 	portrait_initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	portrait_initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	portrait_initial.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_child(portrait_initial)
+	frame.move_child(portrait_initial, 1)
 	var vit := VBoxContainer.new()
 	vit.add_theme_constant_override("separation", 6)
 	vit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -93,21 +85,24 @@ func _ready() -> void:
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_shadowed(name_lbl)
 	vit.add_child(name_lbl)
-	bars["hp"] = _bar(Color(0.68, 0.12, 0.08), Vector2(250, 18))
+	bars["hp"] = UIKit.bar(HP_COL, 100, "health")
+	bars["hp"].custom_minimum_size = Vector2(320, 28)
 	vit.add_child(bars["hp"])
-	bars["stamina"] = _bar(Color(0.78, 0.72, 0.5), Vector2(250, 8))
+	bars["stamina"] = UIKit.bar(STAM_COL, 100, "stamina")
+	bars["stamina"].custom_minimum_size = Vector2(290, 20)
+	bars["stamina"].notches = false
 	vit.add_child(bars["stamina"])
 	needs_box = HBoxContainer.new()
 	needs_box.add_theme_constant_override("separation", 8)
 	vit.add_child(needs_box)
 	for n in NEEDS:
-		var chip := _need_chip(n[1], n[2])
+		var chip := _need_chip(n[1], n[2], n[3])
 		chip.visible = false
 		needs_box.add_child(chip)
 		_need_chips[n[0]] = chip
 	# --- followers (small portraits under the main one)
 	party_box = VBoxContainer.new()
-	party_box.position = Vector2(30, 150)
+	party_box.position = Vector2(26, 176)
 	party_box.add_theme_constant_override("separation", 6)
 	party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(party_box)
@@ -171,7 +166,7 @@ func _ready() -> void:
 	wp.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	wp.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	wp.offset_right = -30
-	wp.offset_bottom = -26
+	wp.offset_bottom = -44
 	wp.offset_left = -330
 	wp.alignment = BoxContainer.ALIGNMENT_END
 	wp.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -185,7 +180,8 @@ func _ready() -> void:
 	weapon_name.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_shadowed(weapon_name)
 	wp.add_child(weapon_name)
-	weapon_cond = _bar(Color(0.7, 0.62, 0.45), Vector2(180, 6))
+	weapon_cond = _bar(Color(0.85, 0.75, 0.5), Vector2(200, 14))
+	weapon_cond.notches = false
 	weapon_cond.size_flags_horizontal = Control.SIZE_SHRINK_END
 	wp.add_child(weapon_cond)
 	# --- prompt (bottom-center)
@@ -203,7 +199,7 @@ func _ready() -> void:
 	progress_bar = UIKit.bar(UIKit.GOLD)
 	progress_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	progress_bar.position = Vector2(-150, -240)
-	progress_bar.custom_minimum_size = Vector2(300, 16)
+	progress_bar.custom_minimum_size = Vector2(300, 22)
 	progress_bar.visible = false
 	root.add_child(progress_bar)
 	progress_lbl = UIKit.label("", 22)
@@ -263,29 +259,63 @@ func _ready() -> void:
 	Settings.input_device_changed.connect(func(_p): _refresh())
 
 
-func _bar(col: Color, sz: Vector2) -> ProgressBar:
+func _bar(col: Color, sz: Vector2) -> FramedBar:
 	var b := UIKit.bar(col)
 	b.custom_minimum_size = sz
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return b
 
 
-func _need_chip(word: String, col: Color) -> PanelContainer:
-	var p := PanelContainer.new()
+## Round brass-ringed portrait holder; get_meta("tex") is the TextureRect.
+func _portrait_frame(px: float) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(px, px)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var clip := PanelContainer.new()
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.05, 0.04, 0.035, 0.85)
-	st.border_color = col
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(12)
-	st.content_margin_left = 10
-	st.content_margin_right = 10
-	st.content_margin_top = 2
-	st.content_margin_bottom = 2
-	p.add_theme_stylebox_override("panel", st)
+	st.bg_color = Color(0.09, 0.11, 0.14)
+	st.set_corner_radius_all(int(px / 2))
+	clip.add_theme_stylebox_override("panel", st)
+	clip.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	clip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	clip.offset_left = px * 0.07
+	clip.offset_top = px * 0.07
+	clip.offset_right = -px * 0.07
+	clip.offset_bottom = -px * 0.07
+	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(clip)
+	var t := TextureRect.new()
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	clip.add_child(t)
+	var ring := TextureRect.new()
+	ring.texture = load("res://assets/ui/portrait_ring.png")
+	ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ring.stretch_mode = TextureRect.STRETCH_SCALE
+	ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(ring)
+	holder.set_meta("tex", t)
+	return holder
+
+
+func _need_chip(word: String, col: Color, icon_name: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UIKit.art("plate", 18, 8, 2))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UIKit.label(word, 18, col.lightened(0.25))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	p.add_child(hb)
+	var ic := TextureRect.new()
+	ic.texture = UIKit.icon(icon_name)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.custom_minimum_size = Vector2(30, 30)
+	ic.modulate = col
+	hb.add_child(ic)
+	var l := UIKit.label(word, 19, col.lightened(0.3))
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
-	p.add_child(l)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(l)
 	return p
 
 
@@ -320,7 +350,7 @@ func _refresh() -> void:
 	bars["stamina"].max_value = p.max_stamina
 	bars["stamina"].value = p.stamina
 	var pulse := 0.6 + 0.4 * absf(sin(Time.get_ticks_msec() / 220.0))
-	bars["hp"].modulate = Color(1, pulse, pulse) if bars["hp"].value < p.max_hp * 0.3 else Color.WHITE
+	bars["hp"].modulate = Color(1, 0.6 + pulse * 0.4, 0.6 + pulse * 0.4) if bars["hp"].value < p.max_hp * 0.3 else Color.WHITE
 	for n in NEEDS:
 		var v := float(s.get(n[0], 100))
 		if n[0] == "fatigue":
@@ -522,32 +552,24 @@ func _refresh_party() -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 8)
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var fr := PanelContainer.new()
-			var st := StyleBoxFlat.new()
-			st.bg_color = Color(0.1, 0.09, 0.08, 0.9)
-			st.border_color = Color(0.45, 0.6, 0.38) if a is Follower else Color(0.45, 0.6, 0.85)
-			st.set_border_width_all(2)
-			st.set_corner_radius_all(26)
-			fr.add_theme_stylebox_override("panel", st)
-			fr.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-			fr.custom_minimum_size = Vector2(52, 52)
+			var fr := _portrait_frame(60)
 			var tex := Portraits.get_tex(a.survivor_id, a.sdef)
 			if tex:
-				var t := TextureRect.new()
-				t.texture = tex
-				t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-				t.custom_minimum_size = Vector2(52, 52)
-				fr.add_child(t)
+				fr.get_meta("tex").texture = tex
 			else:
-				fr.add_child(UIKit.label(str(a.sdef.get("name", "?")).substr(0, 1), 26, UIKit.GOLD))
+				var ini := UIKit.label(str(a.sdef.get("name", "?")).substr(0, 1), 26, UIKit.GOLD)
+				ini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				ini.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				ini.set_anchors_preset(Control.PRESET_FULL_RECT)
+				fr.add_child(ini)
 			row.add_child(fr)
-			var hb := _bar(Color(0.6, 0.12, 0.08), Vector2(90, 8))
+			var hb := _bar(HP_COL, Vector2(120, 16))
+			hb.notches = false
 			hb.set_meta("who", a)
 			row.add_child(hb)
 			party_box.add_child(row)
 	for row in party_box.get_children():
-		var hb: ProgressBar = row.get_child(1)
+		var hb: FramedBar = row.get_child(1)
 		var a = hb.get_meta("who")
 		if is_instance_valid(a):
 			if a is Follower:
@@ -621,33 +643,30 @@ func progress(frac: float, text: String) -> void:
 	progress_lbl.text = text
 
 
-func loot_popup(lines: Array, left: Dictionary) -> void:
-	# One clean card above the prompt: big, high-contrast rows, never wrapped.
+func loot_popup(got: Dictionary, left: Dictionary) -> void:
+	# One clean card above the prompt: a big icon and count for each find.
 	if _loot_card and is_instance_valid(_loot_card):
 		_loot_card.queue_free()
-	var p := UIKit.panel(Vector2(440, 0))
+	var p := UIKit.panel(Vector2(360, 0))
 	_loot_card = p
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	p.offset_left = -220
-	p.offset_right = 220
+	p.offset_left = -180
+	p.offset_right = 180
 	p.offset_bottom = -250
-	var st: StyleBoxFlat = p.get_theme_stylebox("panel").duplicate()
-	st.bg_color = Color(0.05, 0.04, 0.03, 0.97)
-	st.border_color = UIKit.GOLD
-	p.add_theme_stylebox_override("panel", st)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 8)
 	p.add_child(vb)
-	for l in lines:
-		var row := UIKit.rich(l)
-		row.autowrap_mode = TextServer.AUTOWRAP_OFF
-		row.custom_minimum_size = Vector2(400, 0)
-		row.add_theme_font_size_override("normal_font_size", 28)
-		row.add_theme_color_override("default_color", Color(1, 0.95, 0.85))
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id in got:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		row.add_child(UIKit.item_chip(id, int(got[id]), -1, 52))
+		var nm := UIKit.label(Content.item_name(id), 24, UIKit.PAPER)
+		nm.autowrap_mode = TextServer.AUTOWRAP_OFF
+		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(nm)
 		vb.add_child(row)
 	if not left.is_empty():
 		var full := UIKit.label("Pack full", 22, Color(1, 0.6, 0.4))

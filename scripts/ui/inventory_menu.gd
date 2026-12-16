@@ -29,13 +29,18 @@ func _fill_pack() -> void:
 	UIKit.clear(pack_box)
 	var p := me()
 	var pack: Dictionary = p.state().get("pack", {})
-	var wbar := UIKit.bar(UIKit.GOLD, p.pack_capacity())
+	var wbar := UIKit.bar(Color(0.85, 0.7, 0.4), p.pack_capacity(), "weight")
 	wbar.value = p.pack_weight()
-	wbar.custom_minimum_size = Vector2(420, 10)
+	wbar.custom_minimum_size = Vector2(380, 24)
+	wbar.notches = false
 	var wrow := HBoxContainer.new()
-	wrow.add_child(UIKit.label("Pack  %.0f / %.0f kg  " % [p.pack_weight(), p.pack_capacity()], 20, UIKit.MUTED))
+	wrow.add_theme_constant_override("separation", 16)
+	var wl := UIKit.label("%.0f / %.0f kg" % [p.pack_weight(), p.pack_capacity()], 20, UIKit.MUTED)
+	wl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wrow.add_child(wbar)
+	wrow.add_child(wl)
 	pack_box.add_child(wrow)
 	if pack.is_empty():
 		pack_box.add_child(UIKit.label("Your pack is empty.", 20))
@@ -52,8 +57,7 @@ func _fill_pack() -> void:
 		var txt := "%s  ×%d" % [d.get("name", it), int(pack[it])]
 		if not eff.is_empty():
 			txt += "      " + "  ".join(eff.slice(0, 2))
-		var b := UIKit.button(txt, func(): _use(it), 820)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := UIKit.item_button(it, txt, func(): _use(it), 820)
 		UIKit.speak_on_focus(b, d.get("desc", ""))
 		b.focus_entered.connect(func(): focused_item = it)
 		pack_box.add_child(b)
