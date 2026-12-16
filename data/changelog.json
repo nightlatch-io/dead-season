@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.3",
+  "build": 8,
+  "notes": [
+   "Art pass: real car models with rusted wrecks, a proper barn plus silo, well, water tower, windmill and chicken coop at the homestead",
+   "Shops are now two-storey brick buildings with storefronts; street lamps, road signs and traffic lights in town; rebuilt school bus",
+   "Roofs, upper floors, porches, awnings and the gas station canopy fade to a faint ghost when you're under them"
+  ]
+ },
+ {
   "version": "0.3.2",
   "build": 7,
   "notes": [
