@@ -23,7 +23,7 @@ func build() -> void:
 	pages["Workshop"] = tab_page("Workshop")
 	pages["Overview"] = tab_page("Overview")
 	refresh()
-	footer("%s / %s switch tab    %s choose    %s close" % [Settings.prompt("tab_prev"), Settings.prompt("tab_next"), Settings.prompt("ui_accept"), Settings.prompt("ui_cancel")])
+	footer("{tab_prev} {tab_next} switch tab    {ui_accept} choose    {ui_cancel} close")
 	GameState.buildings_changed.connect(_soft_refresh)
 	GameState.stash_changed.connect(_soft_refresh)
 	GameState.roster_changed.connect(_soft_refresh)

@@ -41,6 +41,8 @@ Skoll, Sbed, Carl Olsen and Zeromancer, under CC BY 3.0
 ## Interface art
 Frames, bars, rings and plates in `assets/ui/` are original, drawn by `tools/gen_ui_art.py`.
 
+- Controller button icons (Xbox-style layout): drawn for this game by tools/gen_pad_glyphs.py, CC0. No Microsoft artwork is used.
+
 ## Narration voice
 Generated with Kokoro TTS: the Kokoro-82M model (Apache 2.0) run through kokoro-onnx
 (MIT), voice `am_michael`. Lines live in `assets/voice/`, made by `tools/gen_voice.py`.

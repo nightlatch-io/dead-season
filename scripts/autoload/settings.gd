@@ -272,6 +272,29 @@ const KEY_GLYPHS := {"interact": "E", "dodge": "Space", "reload": "R", "inventor
 	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y"}
 
 
+const PAD_ICONS := {"interact": "a", "dodge": "b", "reload": "x", "inventory": "y", "attack": "rt", "aim": "lt",
+	"weapon_next": "rb", "weapon_prev": "lb", "pause": "menu", "journal": "view", "sprint": "l3", "flashlight": "dpad_right",
+	"quick_use": "dpad_left", "zoom_in": "dpad_up", "zoom_out": "dpad_down", "narrate": "r3", "ui_accept": "a", "ui_cancel": "b",
+	"tab_next": "rb", "tab_prev": "lb", "ui_alt": "x", "ui_alt2": "y", "move": "ls", "aim_stick": "rs", "zoom": "dpad"}
+const KEY_EXTRA := {"move": "W A S D", "aim_stick": "Mouse", "zoom": "Mouse Wheel", "sprint": "Shift"}
+
+
+## Show controller (Xbox) buttons: when a controller is in use or plugged in.
+func show_pad() -> bool:
+	return using_pad or not Input.get_connected_joypads().is_empty()
+
+
+## BBCode for one control: the Xbox button icon on a controller, a keycap on keyboard.
+## Use in RichTextLabels. px is the icon height.
+func prompt_bb(action: String, px := 30) -> String:
+	if show_pad() and PAD_ICONS.has(action):
+		var path := "res://assets/ui/pad/%s.png" % PAD_ICONS[action]
+		if ResourceLoader.exists(path):
+			return "[img height=%d]%s[/img]" % [px, path]
+	var k: String = KEY_EXTRA.get(action, KEY_GLYPHS.get(action, action))
+	return "[bgcolor=#1c1e24][color=#f0e0b0] %s [/color][/bgcolor]" % k
+
+
 ## Returns "[A]" / "[E]" style prompt text for an action.
 func prompt(action: String) -> String:
 	var g: Dictionary = PAD_GLYPHS if using_pad else KEY_GLYPHS

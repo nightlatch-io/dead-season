@@ -21,8 +21,8 @@ func build() -> void:
 	_fill_pack()
 	_fill_weapons()
 	_fill_char(char_box)
-	footer("%s use / equip    %s drop    %s / %s switch tab    %s close" % [Settings.prompt("ui_accept"), Settings.prompt("ui_alt"),
-		Settings.prompt("tab_prev"), Settings.prompt("tab_next"), Settings.prompt("ui_cancel")])
+	footer("{ui_accept} use / equip    {ui_alt} drop    {tab_prev} {tab_next} switch tab    {ui_cancel} close")
+	body.add_child(UIKit.button("Close", close))
 
 
 func _fill_pack() -> void:
@@ -135,9 +135,7 @@ func _fill_char(box: VBoxContainer) -> void:
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		r.add_child(bar)
 		col.add_child(r)
-	var b := UIKit.button("Close", close)
-	UIKit.speak_on_focus(b, sd.get("bio", ""))
-	box.add_child(b)
+
 
 
 func _unhandled_input(event: InputEvent) -> void:

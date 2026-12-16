@@ -49,8 +49,8 @@ func _ready() -> void:
 			t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			card.add_child(t)
 		var head := "[center][b][color=#c9a45c]%s[/color][/b]\n%s[/center]" % [s.get("name", ""), s.get("trait", {}).get("name", "")]
-		if s.get("recommended", false):
-			head += "[center][color=#90c070]Balanced - good first pick[/color][/center]"
+		# every card gets the same number of lines, so names, stats and buttons align
+		head += "[center][color=#90c070]%s[/color][/center]" % ("Balanced - good first pick" if s.get("recommended", false) else " ")
 		var r := UIKit.rich(head)
 		r.add_theme_font_size_override("normal_font_size", 21)
 		r.add_theme_font_size_override("bold_font_size", 26)
@@ -67,6 +67,10 @@ func _ready() -> void:
 			bar.value = clampf((float(st[1]) - float(st[2])) / (float(st[3]) - float(st[2])), 0.08, 1.0) * 100.0
 			row.add_child(bar)
 			card.add_child(row)
+		# push every button to the bottom so all four line up
+		var push := Control.new()
+		push.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.add_child(push)
 		var btn := UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 280)
 		card.add_child(btn)
 		cards.add_child(card)

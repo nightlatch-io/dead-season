@@ -35,8 +35,7 @@ func _ready() -> void:
 	_audio(_page("Audio"))
 	_controls(_page("Controls"))
 	_gameplay(_page("Gameplay"))
-	var foot := UIKit.label("%s / %s switch tab    %s back (settings are saved)" % [Settings.prompt("tab_prev"), Settings.prompt("tab_next"), Settings.prompt("ui_cancel")], 16, UIKit.MUTED)
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var foot := UIKit.prompt_line("{tab_prev} {tab_next} switch tab    {ui_cancel} back (settings are saved)", 17)
 	vb.add_child(foot)
 	vb.add_child(UIKit.button("Back", close))
 	UIKit.focus_first(tabs.get_current_tab_control())

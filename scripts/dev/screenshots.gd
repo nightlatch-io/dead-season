@@ -110,6 +110,7 @@ func run(dir: String) -> void:
 
 
 func _tutorial_tour(main: Node) -> void:
+	Settings._set_pad(true)  # show the controller icons
 	main.new_game("tobias")
 	await wait(1.0)
 	var game: Node = get_tree().get_first_node_in_group("game_world")
@@ -117,25 +118,38 @@ func _tutorial_tour(main: Node) -> void:
 	await wait(6.0)
 	await shot("t1_move")
 	var t: Node = game.tutorial
-	t._show(7)
+	t._show(t.S_GOTO)
+	await wait(1.5)
+	await shot("t2_goto_marker")
+	game.local_player.global_position = t._marker_pos
+	await wait(1.0)
+	t._show(t.S_SEARCH)
+	await wait(1.5)
+	await shot("t3_crate")
+	game.on_interact(t._crate, game.local_player)
 	await wait(4.0)
-	await shot("t2_walker")
-	if t._zombie and is_instance_valid(t._zombie):
-		game.damage_zombie_host(t._zombie.name, 999.0, Vector3.FORWARD, 0.0, 1)
+	t._show(t.S_USE)
+	game.show_menu(InventoryMenu.new())
+	await wait(1.0)
+	await shot("t4_pack_use")
+	game.close_menus_for_test()
+	t._show(t.S_LISTEN)
 	await wait(2.0)
+	await shot("t5_listen")
+	t._show(t.S_WALKER)
+	await wait(3.0)
+	await shot("t6_walker_far")
+	if t._zombie and is_instance_valid(t._zombie) and t._zombie.name in game.npcs:
+		game.damage_zombie_host(t._zombie.name, 999.0, Vector3.FORWARD, 0.0, 1)
+	await wait(3.0)
 	game.local_player.global_position = t._zombie_pos + Vector3(2.0, 0, 2.0)
 	await wait(1.5)
-	await shot("t3_bag")
-	t._show(5)
-	await wait(0.5)
-	await shot("t4_pack_step")
+	await shot("t7_bag")
+	t._show(t.S_END)
+	await wait(1.0)
+	await shot("t8_end")
+	game.close_menus_for_test()
 	game.show_menu(TravelMenu.new())
 	await wait(1.0)
-	await shot("t5_crew")
-	var cards: Array = game.open_menu._cards.values()
-	if cards.size() > 1:
-		cards[0].button_pressed = true
-		cards[1].button_pressed = true
-	await wait(0.5)
-	await shot("t6_crew_two")
+	await shot("t9_crew")
 	get_tree().quit()

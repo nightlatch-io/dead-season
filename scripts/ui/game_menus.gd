@@ -33,6 +33,21 @@ func _ready() -> void:
 	build()
 	_built = true
 	UIKit.focus_first(body)
+	_ensure_focus.call_deferred()
+
+
+## A controller player must always have something focused inside the menu on
+## top (an empty tab must not leave focus nowhere, or on what's behind).
+func _ensure_focus() -> void:
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	if f == null or not is_ancestor_of(f):
+		for c in body.find_children("*", "Control", true, false):
+			if c is Control and c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() and not (c is Button and c.disabled):
+				c.grab_focus()
+				return
 
 
 func min_size() -> Vector2:
@@ -67,6 +82,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _after_tab() -> void:
 	UIKit.focus_first(tabs.get_current_tab_control())
+	_ensure_focus.call_deferred()
 
 
 func make_tabs() -> TabContainer:
@@ -90,10 +106,9 @@ func tab_page(title: String) -> VBoxContainer:
 	return vb
 
 
+## text uses {action} placeholders, shown as controller icons or keycaps.
 func footer(text: String) -> void:
-	var l := UIKit.label(text, 16, UIKit.MUTED)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(l)
+	body.add_child(UIKit.prompt_line(text, 17))
 
 
 func me() -> Player:

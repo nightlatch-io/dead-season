@@ -197,6 +197,26 @@ static func panel(min_size := Vector2.ZERO) -> PanelContainer:
 	return p
 
 
+## A centred line of control prompts, e.g. "{ui_accept} use   {ui_cancel} close":
+## every {action} becomes its controller icon or keycap.
+static func prompt_line(template: String, size := 18) -> RichTextLabel:
+	var r := rich("[center]%s[/center]" % prompts(template, size + 10))
+	r.add_theme_font_size_override("normal_font_size", size)
+	r.add_theme_color_override("default_color", MUTED)
+	r.autowrap_mode = TextServer.AUTOWRAP_OFF
+	r.fit_content = true
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+static func prompts(template: String, px := 28) -> String:
+	var re := RegEx.create_from_string("\\{([a-z_0-9]+)\\}")
+	var out := template
+	for m in re.search_all(template):
+		out = out.replace(m.get_string(), Settings.prompt_bb(m.get_string(1), px))
+	return out
+
+
 static func rich(bbcode: String) -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
@@ -317,9 +337,20 @@ static func centered_overlay(parent: Node, dim := 0.6) -> Control:
 ## Wires up a list of focusable controls in a column and focuses the first.
 static func focus_first(container: Node) -> void:
 	for c in container.find_children("*", "Control", true, false):
-		if c is Control and c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() and not (c is Button and c.disabled):
+		# skip controls that are about to be freed (a list just rebuilt), or focus is lost
+		if c is Control and c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() and not (c is Button and c.disabled) \
+				and not c.is_queued_for_deletion() and not _dying(c, container):
 			c.call_deferred("grab_focus")
 			return
+
+
+static func _dying(c: Node, stop: Node) -> bool:
+	var n := c.get_parent()
+	while n and n != stop:
+		if n.is_queued_for_deletion():
+			return true
+		n = n.get_parent()
+	return false
 
 
 static func clear(n: Node) -> void:

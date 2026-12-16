@@ -23,7 +23,7 @@ var weapon_name: Label
 var weapon_ammo: Label
 var weapon_cond: FramedBar
 var prompt_lbl: RichTextLabel
-var hint_lbl: Label
+var hint_lbl: RichTextLabel
 var toasts: VBoxContainer
 var banner_box: VBoxContainer
 var banner_title: Label
@@ -209,7 +209,11 @@ func _ready() -> void:
 	_shadowed(progress_lbl)
 	root.add_child(progress_lbl)
 	# --- optional button hints (off by default)
-	hint_lbl = UIKit.label("", 17, Color(0.7, 0.66, 0.58))
+	hint_lbl = UIKit.rich("")
+	hint_lbl.fit_content = true
+	hint_lbl.custom_minimum_size = Vector2(900, 0)
+	hint_lbl.add_theme_font_size_override("normal_font_size", 17)
+	hint_lbl.add_theme_color_override("default_color", Color(0.7, 0.66, 0.58))
 	hint_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint_lbl.position = Vector2(26, -44)
 	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -396,15 +400,13 @@ func _refresh() -> void:
 		weapon_cond.visible = false
 	# prompt
 	if p.interact_target and p.searching_t < 0:
-		prompt_lbl.text = "[center][color=#e8c070]%s[/color]  %s[/center]" % [Settings.prompt("interact"), p.interact_target.prompt()]
+		prompt_lbl.text = "[center]%s  %s[/center]" % [Settings.prompt_bb("interact", 34), p.interact_target.prompt()]
 	else:
 		prompt_lbl.text = ""
 	_refresh_goal()
 	_refresh_party()
 	if Settings.get_val("show_hints", false):
-		hint_lbl.text = "%s attack   %s aim   %s dodge   %s pack   %s journal   %s replay voice" % [
-			Settings.prompt("attack"), Settings.prompt("aim"), Settings.prompt("dodge"),
-			Settings.prompt("inventory"), Settings.prompt("journal"), Settings.prompt("narrate")]
+		hint_lbl.text = UIKit.prompts("{attack} attack   {aim} aim   {dodge} dodge   {inventory} pack   {journal} journal   {narrate} replay voice", 26)
 	else:
 		hint_lbl.text = ""
 
@@ -738,7 +740,7 @@ func dawn_report(report: Dictionary) -> void:
 	var r := UIKit.rich(body)
 	r.add_theme_font_size_override("normal_font_size", 22)
 	vb.add_child(r)
-	vb.add_child(UIKit.label("%s close" % Settings.prompt("ui_cancel"), 16, UIKit.MUTED))
+	vb.add_child(UIKit.prompt_line("{ui_cancel} close", 16))
 	root.add_child(report_panel)
 	var tw := report_panel.create_tween()
 	tw.tween_interval(10.0)

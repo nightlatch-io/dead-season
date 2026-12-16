@@ -16,7 +16,7 @@ func build() -> void:
 	_town(tab_page("Wrenfield"))
 	_people(tab_page("Survivors"))
 	_stats(tab_page("Record"))
-	footer("%s / %s switch tab    %s close" % [Settings.prompt("tab_prev"), Settings.prompt("tab_next"), Settings.prompt("ui_cancel")])
+	footer("{tab_prev} {tab_next} switch tab    {ui_cancel} close")
 	body.add_child(UIKit.button("Close", close))
 
 

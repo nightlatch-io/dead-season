@@ -24,7 +24,7 @@ var _tts_t := 0.0
 var _layer: CanvasLayer
 var _box: PanelContainer
 var _text: Label
-var _hint: Label
+var _hint: RichTextLabel
 var _hold_t := 0.0
 var _focus_t := 0.0
 var _focus_text := ""
@@ -249,10 +249,13 @@ func _build_subtitles() -> void:
 	_text.add_theme_font_size_override("font_size", 26)
 	_text.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85))
 	vb.add_child(_text)
-	_hint = Label.new()
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint.add_theme_font_size_override("font_size", 15)
-	_hint.add_theme_color_override("font_color", Color(0.65, 0.6, 0.5))
+	_hint = RichTextLabel.new()
+	_hint.bbcode_enabled = true
+	_hint.fit_content = true
+	_hint.scroll_active = false
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.add_theme_font_size_override("normal_font_size", 15)
+	_hint.add_theme_color_override("default_color", Color(0.65, 0.6, 0.5))
 	vb.add_child(_hint)
 
 
@@ -266,7 +269,7 @@ func _show(text: String) -> void:
 		_text.theme = UIKit.theme()
 		_hint.theme = _text.theme
 	_text.text = text
-	_hint.text = "%s skip" % Settings.prompt("narrate")
+	_hint.text = "[right]%s skip[/right]" % Settings.prompt_bb("narrate", 22)
 	_place()
 	_box.offset_left = 0
 	_box.offset_right = 0

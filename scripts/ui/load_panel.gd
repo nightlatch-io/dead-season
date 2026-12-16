@@ -28,8 +28,7 @@ func _ready() -> void:
 	vb.add_child(UIKit.heading("Load Game", 38))
 	list = VBoxContainer.new()
 	vb.add_child(list)
-	var foot := UIKit.label("%s load    %s delete    %s back" % [Settings.prompt("ui_accept"), Settings.prompt("ui_alt"), Settings.prompt("ui_cancel")], 16, UIKit.MUTED)
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var foot := UIKit.prompt_line("{ui_accept} load    {ui_alt} delete    {ui_cancel} back", 17)
 	vb.add_child(foot)
 	vb.add_child(UIKit.button("Open save folder", SaveSystem.open_folder))
 	vb.add_child(UIKit.button("Back", _close))

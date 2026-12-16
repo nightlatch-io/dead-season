@@ -54,6 +54,8 @@ func _ready() -> void:
 	_apply()
 	Settings.changed.connect(_apply)
 	_build_ui()
+	# the title is music only: no voice
+	Narrator.stop()
 	Audio.play_music("title", 2.0)
 
 

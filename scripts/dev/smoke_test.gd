@@ -17,8 +17,109 @@ func wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 
 
+## Presses up/down (and left/right where safe) like a controller and checks that
+## focus never leaves the panel on top: focus escaping to the menu behind is
+## the bug players notice most.
+func focus_trap(panel: Node, what: String, sideways := false) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var vp := get_viewport()
+	var escaped := ""
+	var focused_any := false
+	var keys := ["ui_down", "ui_down", "ui_down", "ui_down", "ui_down", "ui_down", "ui_up", "ui_up", "ui_up", "ui_up", "ui_up", "ui_up", "ui_up", "ui_up"]
+	if sideways:
+		keys += ["ui_right", "ui_left"]
+	for k in keys:
+		var e := InputEventAction.new()
+		e.action = k
+		e.pressed = true
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+		e = InputEventAction.new()
+		e.action = k
+		e.pressed = false
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+		var f := vp.gui_get_focus_owner()
+		if f:
+			focused_any = true
+			if not panel.is_ancestor_of(f):
+				escaped = str(f.get_path())
+	check(focused_any and escaped == "", "%s keeps controller focus%s" % [what, ("" if escaped == "" else " (escaped to %s)" % escaped)])
+
+
+func _title_focus() -> void:
+	var title: Node = null
+	for n in get_tree().root.find_children("*", "", true, false):
+		if n is TitleScreen:
+			title = n
+	if title == null:
+		return
+	for pair in [["update window", load("res://scripts/ui/update_panel.gd")], ["character select", NewGamePanel],
+			["load panel", LoadPanel], ["credits", CreditsPanel]]:
+		var panel: Control = pair[1].new()
+		title._sub(panel)
+		await focus_trap(panel, "title: " + pair[0])
+		panel.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	var f := get_viewport().gui_get_focus_owner()
+	check(f != null and title.menu.is_ancestor_of(f), "title menu gets focus back after panels close")
+
+
+func _game_focus() -> void:
+	for pair in [["pack", InventoryMenu], ["stash", StashMenu], ["planning table", HomesteadMenu], ["journal", JournalMenu],
+			["road", TravelMenu], ["pause", PauseMenu]]:
+		var m: Control = pair[1].new()
+		game.show_menu(m)
+		await focus_trap(m, "menu: " + pair[0])
+		game.close_menus_for_test()
+		await get_tree().process_frame
+
+
+## Walks the tutorial's world steps (crate, pack, weapon, walker, bag) for real.
+func _tutorial_flow() -> void:
+	game.start_tutorial()
+	await wait(4.5)
+	var t: Node = game.tutorial
+	check(t != null and t.is_inside_tree(), "tutorial starts on a new game")
+	if t == null:
+		return
+	check(GameState.clock_frozen, "tutorial stops the clock")
+	var p: Node = game.local_player
+	var pack0: int = t._pack_total()
+	t._show(t.S_SEARCH)
+	check(t._crate != null and is_instance_valid(t._crate), "tutorial crate placed")
+	var gift: String = t._gift
+	game.on_interact(t._crate, p)
+	await wait(5.0)
+	check(t._pack_total() > pack0, "searching the crate fills the pack")
+	check(gift == "" or t._weapons().has(gift), "crate gives a weapon (%s)" % gift)
+	t._show(t.S_LISTEN)
+	check(t._marker_pos.distance_to(p.global_position) > 20.0, "walker warning marker is far away (%.0f m)" % t._marker_pos.distance_to(p.global_position))
+	t._show(t.S_WALKER)
+	await wait(1.0)
+	var z = t._zombie
+	check(z != null and is_instance_valid(z) and z.name in game.npcs, "tutorial walker spawns")
+	if z and is_instance_valid(z) and z.name in game.npcs:
+		check(z.global_position.distance_to(p.global_position) > 20.0, "walker starts far from the player (%.0f m)" % z.global_position.distance_to(p.global_position))
+		game.damage_zombie_host(z.name, 999.0, Vector3.FORWARD, 0.0, 1)
+	await wait(3.0)
+	check(t.step == t.S_LOOT and t._bag != null, "walker drops a bag and the loot step starts")
+	if t._bag:
+		game.on_interact(t._bag, p)
+		await wait(4.0)
+	check(t.step >= t.S_END, "looting the bag moves to the last step")
+	t.finish()
+	await wait(1.0)
+	check(not GameState.clock_frozen, "clock runs again after the tutorial")
+
+
 func run() -> void:
 	var main := get_tree().get_first_node_in_group("main")
+	main.to_title()
+	await wait(1.0)
+	await _title_focus()
 	main.new_game("mara")
 	await wait(1.0)
 	game = get_tree().get_first_node_in_group("game_world")
@@ -28,6 +129,8 @@ func run() -> void:
 	check(Content.errors.is_empty(), "content has no errors: %s" % str(Content.errors))
 	await wait(2.0)
 	check(game.nav_ready, "navigation mesh baked")
+	await _game_focus()
+	await _tutorial_flow()
 	# --- build the palisade
 	GameState.add_to_stash("wood", 40)
 	check(GameState.start_build("palisade"), "palisade construction starts")

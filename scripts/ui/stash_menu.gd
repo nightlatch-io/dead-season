@@ -34,7 +34,7 @@ func build() -> void:
 			left = vb
 		else:
 			right = vb
-	footer("%s move one    %s move all    %s deposit everything    %s close" % [Settings.prompt("ui_accept"), Settings.prompt("ui_alt"), Settings.prompt("ui_alt2"), Settings.prompt("ui_cancel")])
+	footer("{ui_accept} move one    {ui_alt} move all    {ui_alt2} deposit everything    {ui_cancel} close")
 	body.add_child(UIKit.button("Deposit everything", _deposit_all))
 	_fill()
 	GameState.stash_changed.connect(func(): if is_inside_tree(): call_deferred("_fill", true))

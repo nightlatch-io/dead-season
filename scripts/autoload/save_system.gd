@@ -18,6 +18,31 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	GAME_VERSION = Updater.current_version
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	_wipe_once()
+
+
+## Some updates start everyone over (the save format or the opening changed).
+## Bump SAVE_WIPE to clear every saved game once, on the first launch of that build.
+const SAVE_WIPE := 1
+var saves_wiped := false   # the update window mentions it
+
+
+func _wipe_once() -> void:
+	var marker := "user://save_wipe.txt"
+	var f := FileAccess.open(marker, FileAccess.READ)
+	var done := int(f.get_as_text().strip_edges()) if f else 0
+	f = null
+	if done >= SAVE_WIPE:
+		return
+	var d := DirAccess.open(DIR)
+	if d:
+		for fn in d.get_files():
+			if fn.ends_with(".json") or fn.ends_with(".png") or fn.ends_with(".bak"):
+				d.remove(fn)
+				saves_wiped = true
+	f = FileAccess.open(marker, FileAccess.WRITE)
+	if f:
+		f.store_string(str(SAVE_WIPE))
 
 
 func _process(delta: float) -> void:

@@ -40,7 +40,7 @@ func build() -> void:
 	r.add_theme_font_size_override("bold_font_size", 30)
 	r.add_theme_font_size_override("italics_font_size", 24)
 	row.add_child(r)
-	var hint := UIKit.label("%s replay voice" % Settings.prompt("narrate"), 17, UIKit.MUTED)
+	var hint := UIKit.prompt_line("{narrate} replay voice    {ui_cancel} close", 17)
 	body.add_child(hint)
 	body.add_child(UIKit.button("Close", close))
 	Narrator.say_all(speak, true)
