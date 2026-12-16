@@ -36,6 +36,7 @@ var roster: Dictionary = {}       # survivor id -> state dict
 var quests: Dictionary = {}       # quest id -> {state, progress:[...]}
 var areas: Dictionary = {}        # area id -> {visited, reclaimed, looted:{}, nests:[], rescued:[]}
 var flags: Dictionary = {}
+var clock_frozen := false         # the tutorial stops the day while it runs
 var stats := {"kills": 0, "nights": 0, "deaths": 0, "items_found": 0}
 var wall_hp := 0.0
 var current_area := "homestead"
@@ -186,7 +187,7 @@ func clock_text() -> String:
 func _process(delta: float) -> void:
 	if not active or not Net.is_host():
 		return
-	if get_tree().paused:
+	if get_tree().paused or clock_frozen:
 		return
 	advance_minutes(delta * float(Content.calendar()["minutes_per_real_second"]))
 	_sync_timer -= delta

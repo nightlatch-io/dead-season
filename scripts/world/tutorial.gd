@@ -22,14 +22,23 @@ var _dots: Label
 # title, line (with {glyph} placeholders filled per input device)
 const STEPS := [
 	["Move", "Walk around with {move}."],
+	["Look around", "Aim with {aim_stick}. Your character faces where you aim."],
 	["Run", "Run with {sprint}. Running costs stamina; walk to get it back."],
 	["Dodge", "Press {dodge} to dodge. It gets you out of a grab."],
-	["A walker", "One got through the fence. Aim with {aim_stick}, hold {aim} to steady, and attack with {attack}."],
-	["Loot", "It dropped a bag. Walk up to it and press {interact} to take what's inside."],
+	["Attack", "Swing your weapon with {attack}. Give it a try."],
 	["Your pack", "Open your pack with {inventory} to see what you carry."],
 	["Your pack", "Close it again with {ui_cancel}. Food and supplies go into the stash when you're home."],
-	["Ready", "That's the basics. The gold marker at the top shows your next task."],
+	["A walker", "One got through the fence. Aim at it with {aim_stick} and attack with {attack} until it goes down."],
+	["Loot", "It dropped a bag. Walk up to it and press {interact} to take what's inside."],
+	["Ready", "That's the basics. The gold marker at the top shows your next task. Press {interact} to start playing."],
 ]
+const READ_TIME := 3.0    # a step can't finish before you've had time to read it
+const DONE_TIME := 1.6    # the "done" tick stays up this long before the next step
+const WALKER_STEP := 7
+
+var _done := false        # the step's action has been done
+var _done_t := 0.0
+var _mouse_moved := 0.0
 
 
 func _ready() -> void:
@@ -43,7 +52,7 @@ func _ready() -> void:
 	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_panel.offset_left = -380
 	_panel.offset_right = 380
-	_panel.offset_bottom = -215
+	_panel.offset_bottom = -265
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_panel)
 	var vb := VBoxContainer.new()
@@ -62,6 +71,8 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("bold_font_size", 24)
 	vb.add_child(_text)
 	_panel.modulate.a = 0.0
+	# the day doesn't move on while you learn the controls
+	GameState.clock_frozen = true
 	_show(0)
 
 
@@ -86,6 +97,9 @@ func _show(i: int) -> void:
 	step = i
 	_t = 0.0
 	_acc = 0.0
+	_done = false
+	_done_t = 0.0
+	_mouse_moved = 0.0
 	if i >= STEPS.size():
 		finish()
 		return
@@ -95,13 +109,22 @@ func _show(i: int) -> void:
 	var tw := _panel.create_tween()
 	_panel.modulate.a = 0.4
 	tw.tween_property(_panel, "modulate:a", 1.0, 0.35)
-	Audio.ui("ui_accept")
-	if i == 3:
+	if i == WALKER_STEP:
 		_spawn_walker()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse_moved += event.relative.length()
 
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _done:
+		_done_t += delta
+		if _done_t >= DONE_TIME and _t >= READ_TIME:
+			_show(step + 1)
+		return
 	if int(_t * 4.0) != int((_t - delta) * 4.0):
 		_text.text = _fill(STEPS[mini(step, STEPS.size() - 1)][1])  # glyphs follow the device in use
 	var p: Node3D = game.local_player if game else null
@@ -113,38 +136,52 @@ func _process(delta: float) -> void:
 			if _last_pos != Vector3.INF and not paused:
 				_acc += p.global_position.distance_to(_last_pos)
 			_last_pos = p.global_position
-			if _acc > 6.0:
-				_next()
+			if _acc > 8.0:
+				_complete()
 		1:
+			if not paused and Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down").length() > 0.5:
+				_acc += delta
+			if _acc > 0.8 or _mouse_moved > 900.0:
+				_complete()
+		2:
 			if not paused and (Input.is_action_pressed("sprint_hold") or p.get("run_toggled")) and Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.3:
 				_acc += delta
-			if _acc > 1.2:
-				_next()
-		2:
-			if not paused and Input.is_action_just_pressed("dodge"):
-				_next()
+			if _acc > 1.5:
+				_complete()
 		3:
+			if not paused and Input.is_action_just_pressed("dodge"):
+				_complete()
+		4:
+			if not paused and Input.is_action_just_pressed("attack"):
+				_acc += 1.0
+			if _acc >= 2.0:
+				_complete()
+		5:
+			if game.open_menu is InventoryMenu:
+				_complete()
+		6:
+			if game.open_menu == null:
+				_complete()
+		7:
 			if _zombie and is_instance_valid(_zombie) and game.npcs.has(_zombie.name):
 				_zombie_pos = _zombie.global_position
 			elif _t > 1.0:
 				_drop_bag()
-				_next()
-		4:
+				_complete()
+		8:
 			if _bag == null or not is_instance_valid(_bag) or bool(_bag.get("used")):
-				_next()
-		5:
-			if game.open_menu is InventoryMenu:
-				_next()
-		6:
-			if game.open_menu == null:
-				_next()
-		7:
-			if _t > 6.0:
-				_next()
+				_complete()
+		9:
+			if not paused and _t > READ_TIME and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("ui_accept")):
+				finish()
 
 
-func _next() -> void:
-	_show(step + 1)
+## The action is done: show a tick, then move on once there was time to read.
+func _complete() -> void:
+	_done = true
+	_done_t = 0.0
+	_title.text = STEPS[step][0] + "   ✔"
+	Audio.ui("ui_accept")
 
 
 func _spawn_walker() -> void:
@@ -180,7 +217,12 @@ func _drop_bag() -> void:
 
 func finish() -> void:
 	GameState.flags["tutorial_done"] = true
+	GameState.clock_frozen = false
 	var tw := _panel.create_tween()
 	tw.tween_property(_panel, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(queue_free)
 	set_process(false)
+
+
+func _exit_tree() -> void:
+	GameState.clock_frozen = false

@@ -117,7 +117,7 @@ func _tutorial_tour(main: Node) -> void:
 	await wait(6.0)
 	await shot("t1_move")
 	var t: Node = game.tutorial
-	t._show(3)
+	t._show(7)
 	await wait(4.0)
 	await shot("t2_walker")
 	if t._zombie and is_instance_valid(t._zombie):
