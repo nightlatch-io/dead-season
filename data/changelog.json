@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.4",
+  "build": 9,
+  "notes": [
+   "Steam library artwork: add Dead Season as a non-Steam game and it gets its own cover, banner, hero image, logo and icon in Big Picture (automatically the first time you start it from Steam, or from Options > Gameplay)"
+  ]
+ },
+ {
   "version": "0.3.3",
   "build": 8,
   "notes": [
