@@ -1,6 +1,7 @@
 #!/bin/bash
-# Publish a new version of Dead Season to GitHub Releases. Testers' games pick it
-# up by themselves on their next launch.
+# Push a new version from PRODUCTION (this laptop's copy) to LIVE (the public
+# GitHub repo nightlatch-io/dead-season and its Releases). Testers' games pick
+# it up by themselves on their next launch.
 #
 #   tools/publish.sh            # next version (0.2.3 -> 0.2.4), small patch if possible
 #   tools/publish.sh 0.3.0      # choose the version number
@@ -73,7 +74,7 @@ EOF
 git add version.json
 git commit -qm "Release $TAG"
 git tag "$TAG"
-git push -q origin HEAD --tags
+git push -q live HEAD --tags
 
 OUT="$R/$TAG"
 rm -rf "$OUT"; mkdir -p "$OUT"
@@ -147,7 +148,7 @@ if a[6] == "patch":
 json.dump(m, open(a[2], "w"), indent=1)
 EOF
 
-echo "== Uploading $TAG"
+echo "== Uploading $TAG to live"
 FILES=("$OUT/manifest.json")
 if [ "$KIND" = patch ]; then
 	FILES+=("$OUT/patch-linux.pck" "$OUT/patch-windows.pck")
@@ -159,4 +160,4 @@ else
 fi
 gh release create "$TAG" --repo "$REPO" --title "Dead Season $NEWV" --notes "$NOTES" --latest "${FILES[@]}"
 rm -f "$OUT"/base-*.pck
-echo "== Done: $TAG is live ($KIND)"
+echo "== Done: $TAG is on live ($KIND)"

@@ -23,7 +23,10 @@ patch files with only what changed. If the game is offline, GitHub is down or a
 download is bad, it simply keeps running the version it has. Saves are never
 touched. Start with `-- --no-update` to skip the check.
 
-To publish an update (needs `gh` signed in):
+Two names: **production** is the working copy on the development laptop,
+**live** is the public GitHub repo (github.com/nightlatch-io/dead-season, git
+remote `live`) and its Releases, which players update from. To push production
+to live (needs `gh` signed in):
 
 ```
 tools/publish.sh
