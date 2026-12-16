@@ -137,6 +137,8 @@ func _process(delta: float) -> void:
 		if _tts_t <= 0.0 and not DisplayServer.tts_is_speaking():
 			_tts_active = false
 			_on_done()
+	if _box and _box.visible and get_tree().paused != _in_menu:
+		_place()
 	if current == "" and _hold_t > 0.0:
 		_hold_t -= delta
 		if _hold_t <= 0.0:
@@ -259,18 +261,36 @@ func _show(text: String) -> void:
 		_hint.theme = _text.theme
 	_text.text = text
 	_hint.text = "%s skip" % Settings.prompt("narrate")
-	# menus fill the middle and bottom of the screen: subtitles move to the top
+	_place()
+	_box.offset_left = 0
+	_box.offset_right = 0
+	_box.visible = true
+
+
+var _in_menu := false
+
+
+## Menus fill the middle and bottom of the screen: subtitles move to a single
+## wide line at the very top while the game is paused behind a menu.
+func _place() -> void:
 	var in_menu := get_tree() != null and get_tree().paused
+	_in_menu = in_menu
 	if in_menu:
 		_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		_box.grow_vertical = Control.GROW_DIRECTION_END
-		_box.offset_top = 14
-		_box.offset_bottom = 14
+		_box.offset_top = 4
+		_box.offset_bottom = 4
+		_text.custom_minimum_size.x = 1180
+		_text.add_theme_font_size_override("font_size", 21)
+		_hint.visible = false
 	else:
 		_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		_box.offset_top = -96
 		_box.offset_bottom = -96
+		_text.custom_minimum_size.x = 760
+		_text.add_theme_font_size_override("font_size", 26)
+		_hint.visible = true
 	_box.offset_left = 0
 	_box.offset_right = 0
-	_box.visible = true
+	_box.reset_size()
