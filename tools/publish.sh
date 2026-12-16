@@ -11,6 +11,10 @@
 #                               # what's new (shown in the game); without -m the
 #                               # commit messages since the last release are used
 #
+# Linux and Windows are always built, released and kept at the same version
+# (the local builds/linux and builds/windows copies too). Patches reach this
+# laptop's Linux copy through its own updater on the next launch.
+#
 # What it does:
 #   1. runs the smoke test; stops if anything fails
 #   2. bumps version.json, commits, tags and pushes
@@ -156,7 +160,9 @@ export_full() {
 	chmod +x "$OUT/DeadSeason-linux-x86_64"
 	"$OUT/DeadSeason-linux-x86_64" --headless -- --dev-test >"$OUT/full-smoke.log" 2>&1 || true
 	grep -q "SMOKE TEST DONE: 0 failure(s)" "$OUT/full-smoke.log" || { echo "Exported build failed its smoke test (see $OUT/full-smoke.log)"; exit 1; }
+	# Linux and Windows ship together, always: refresh both local copies
 	cp "$OUT/DeadSeason-windows-x86_64.exe" builds/windows/DeadSeason.exe
+	mkdir -p builds/linux && cp "$OUT/DeadSeason-linux-x86_64" builds/linux/DeadSeason.x86_64 && chmod +x builds/linux/DeadSeason.x86_64
 	if command -v makensis >/dev/null 2>&1 || [ -x tools/.nsis/usr/bin/makensis ]; then
 		installer/build_installer.sh >/dev/null
 		cp "builds/DeadSeason-$NEWV-setup.exe" "$OUT/"
@@ -213,4 +219,10 @@ if a[6] == "patch":
 json.dump(m, open(a[2], "w"), indent=1)
 EOF
 
+# Linux and Windows are released together: never upload one without the other
+if [ "$KIND" = patch ]; then
+	for f in patch-linux.pck patch-windows.pck; do [ -s "$OUT/$f" ] || { echo "Missing $f: both platforms ship together"; exit 1; }; done
+else
+	for f in DeadSeason-linux-x86_64 DeadSeason-windows-x86_64.exe; do [ -s "$OUT/$f" ] || { echo "Missing $f: both platforms ship together"; exit 1; }; done
+fi
 upload_release
