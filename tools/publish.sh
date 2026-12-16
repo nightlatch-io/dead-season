@@ -61,6 +61,10 @@ upload_release() {
 	gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft --title "Dead Season $NEWV" --notes "$NOTES"
 	for f in "${FILES[@]}" "$OUT/manifest.json"; do
 		echo "   $(basename "$f") ($(( $(stat -c %s "$f") / 1048576 )) MB)"
+		if [ "$(gh release view "$TAG" --repo "$REPO" --json assets -q ".assets[]|select(.name==\"$(basename "$f")\")|.size" 2>/dev/null)" = "$(stat -c %s "$f")" ] \
+			&& [ "$(basename "$f")" != manifest.json ]; then
+			echo "   (already uploaded)"; continue
+		fi
 		ok=0
 		for try in 1 2 3 4; do
 			if gh release upload "$TAG" --repo "$REPO" --clobber "$f"; then ok=1; break; fi
