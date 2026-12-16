@@ -1,7 +1,23 @@
 [
- {"version": "0.2.0", "build": 2, "notes": [
-  "The game now updates itself from GitHub: small patches download in the background and apply on the next launch",
-  "New music, balanced audio, drawn UI frames and icons, greener and more varied terrain",
-  "Fewer, simpler resource types"
- ]}
+ {
+  "version": "0.2.1",
+  "build": 3,
+  "notes": [
+   "Check for Updates on the main menu: shows your version and what changed, or downloads the new one",
+   "A short tutorial at the start of a new game that waits for you at each step",
+   "Pick several people for a trip on one screen",
+   "Dropped loot looks like a bag",
+   "Much less narration; menus are no longer read out",
+   "Controller no longer drives the main menu behind the character screen"
+  ]
+ },
+ {
+  "version": "0.2.0",
+  "build": 2,
+  "notes": [
+   "The game now updates itself from GitHub: small patches download in the background and apply on the next launch",
+   "New music, balanced audio, drawn UI frames and icons, greener and more varied terrain",
+   "Fewer, simpler resource types"
+  ]
+ }
 ]
