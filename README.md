@@ -13,6 +13,25 @@ Built with Godot 4.8 (GDScript). Version 0.1.0, a playable vertical slice.
 - **From source:** open this folder in Godot 4.8 and press F5. Export presets for
   both platforms are in `export_presets.cfg`.
 
+## Updates
+
+Installed games update themselves. A few seconds after launch the game checks
+the latest GitHub release in the background; if there is something newer it
+downloads it, checks its SHA-256 checksum and uses it from the next launch (the
+title screen says "Update ready - restart to play it"). Most updates are small
+patch files with only what changed. If the game is offline, GitHub is down or a
+download is bad, it simply keeps running the version it has. Saves are never
+touched. Start with `-- --no-update` to skip the check.
+
+To publish an update (needs `gh` signed in):
+
+```
+tools/publish.sh
+```
+
+It runs the smoke test, bumps `version.json`, pushes, builds a patch (or a full
+build when a patch can't carry the change), tests it and uploads the release.
+
 ## Controls
 
 The game works fully on an Xbox controller, including every menu, the

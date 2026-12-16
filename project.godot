@@ -16,6 +16,7 @@ boot_splash/show_image=false
 
 [autoload]
 
+Updater="*res://scripts/autoload/updater.gd"
 Content="*res://scripts/autoload/content.gd"
 Settings="*res://scripts/autoload/settings.gd"
 Audio="*res://scripts/autoload/audio.gd"

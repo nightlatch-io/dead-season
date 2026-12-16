@@ -3,3 +3,5 @@ builds/
 tools/.venv/
 tools/voices/
 raw_assets/
+tools/.nsis/
+tools/__pycache__/

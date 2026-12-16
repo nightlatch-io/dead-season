@@ -7,7 +7,8 @@ signal saved(slot: String)
 
 const DIR := "user://saves"
 const SLOTS := ["slot1", "slot2", "slot3", "slot4", "slot5"]
-const GAME_VERSION := "0.1.0"
+## Read from res://version.json (via the Updater) so patches can bump it.
+var GAME_VERSION := "0.1.0"
 
 var play_time := 0.0
 var pending_load: Dictionary = {}   # filled before the world starts
@@ -15,6 +16,7 @@ var pending_load: Dictionary = {}   # filled before the world starts
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	GAME_VERSION = Updater.current_version
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
 
 
