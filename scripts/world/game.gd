@@ -383,6 +383,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("journal") and open_menu == null:
 		show_menu(JournalMenu.new())
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("map") and open_menu == null:
+		open_map()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("quicksave") and Net.is_host():
 		SaveSystem.save_game("quicksave")
 	elif event.is_action_pressed("quickload") and Net.is_host() and not Net.is_online():
@@ -1157,6 +1160,12 @@ func close_menus_for_test() -> void:
 		open_menu.queue_free()
 		open_menu = null
 	get_tree().paused = false
+
+
+func open_map() -> void:
+	var j := JournalMenu.new()
+	j.start_tab = JournalMenu.MAP_TAB
+	show_menu(j)
 
 
 func open_pause() -> void:

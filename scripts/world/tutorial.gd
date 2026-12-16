@@ -21,6 +21,7 @@ var step := 0
 var _t := 0.0
 var _acc := 0.0
 var _last_pos := Vector3.INF
+var _swings0 := -1
 var _done := false
 var _done_t := 0.0
 var _mouse_moved := 0.0
@@ -41,7 +42,7 @@ var _bag: Node3D
 
 # [section, title, text]. {action} becomes the controller button icon or key.
 const STEPS := [
-	["Getting around", "Move", "Walk around with {move}. Take your time."],
+	["Getting around", "Move", "Walk around with {move}. Take your time.", "Walk around with {move}, or click the ground to walk there (hold the button to keep walking). Take your time."],
 	["Getting around", "Look around", "Aim with {aim_stick}. Your survivor faces wherever you aim."],
 	["Getting around", "The camera", "Zoom the camera in and out with {zoom_in} and {zoom_out}."],
 	["Getting around", "Run", "Run with {sprint}. Running uses stamina (the teal bar); walk and it refills."],
@@ -53,10 +54,10 @@ const STEPS := [
 	["Your pack", "Equip", "The crate had a weapon. Pick it and press {ui_accept} to hold it."],
 	["Your pack", "Close the pack", "Close your pack with {ui_cancel}. Back home, the stash takes what you carry."],
 	["Fighting", "Swap weapons", "You can also swap weapons without the pack: {weapon_prev} and {weapon_next}."],
-	["Fighting", "Swing", "Attack with {attack}. Swing a few times to get the feel."],
+	["Fighting", "Swing", "Attack with {attack}. Swing a few times to get the feel.", "Hold Shift and click to swing where you stand. Swing a few times to get the feel. (Clicking a walker walks up to it and attacks.)"],
 	["Fighting", "Dodge", "Dodge with {dodge}. It gets you out of a grab, too."],
 	["Fighting", "Listen", "Something is moving out by the fence. Turn toward the marker and get ready."],
-	["Fighting", "A walker", "Walkers are slow but hit hard. Let it come, aim with {aim_stick} and attack with {attack}. If it grabs you, {dodge}."],
+	["Fighting", "A walker", "Walkers are slow but hit hard. Let it come, aim with {aim_stick} and attack with {attack}. If it grabs you, {dodge}.", "Walkers are slow but hit hard. Let it come, then click it to attack (hold to keep swinging). If it grabs you, {dodge}."],
 	["Fighting", "Loot", "It dropped a bag. Walk up to it and press {interact}."],
 	["Ready", "That's the basics", "The gold marker at the top shows your next task. {journal} opens your journal, {pause} pauses. Press {interact} to start playing."],
 ]
@@ -123,6 +124,14 @@ func _fill(line: String) -> String:
 	return UIKit.prompts(line, 34)
 
 
+## Steps can have a fourth text for mouse players with click-to-move on.
+func _line(i: int) -> String:
+	var st: Array = STEPS[i]
+	if st.size() > 3 and not Settings.show_pad() and bool(Settings.get_val("click_move", true)):
+		return st[3]
+	return st[2]
+
+
 func _show(i: int) -> void:
 	step = i
 	_t = 0.0
@@ -130,13 +139,14 @@ func _show(i: int) -> void:
 	_done = false
 	_done_t = 0.0
 	_mouse_moved = 0.0
+	_swings0 = -1
 	if i >= STEPS.size():
 		finish()
 		return
 	_section.text = STEPS[i][0].to_upper()
 	_title.text = STEPS[i][1]
 	_dots.text = "%d / %d" % [i + 1, STEPS.size()]
-	_text.text = _fill(STEPS[i][2])
+	_text.text = _fill(_line(i))
 	var tw := _panel.create_tween()
 	_panel.modulate.a = 0.3
 	tw.tween_property(_panel, "modulate:a", 1.0, 0.4)
@@ -190,7 +200,7 @@ func _process(delta: float) -> void:
 			_show(step + 1)
 		return
 	if int(_t * 4.0) != int((_t - delta) * 4.0):
-		_text.text = _fill(STEPS[mini(step, STEPS.size() - 1)][2])  # icons follow the device in use
+		_text.text = _fill(_line(mini(step, STEPS.size() - 1)))  # icons follow the device in use
 	var p := _player()
 	if p == null:
 		return
@@ -253,8 +263,9 @@ func _process(delta: float) -> void:
 			if int(p.state().get("equipped", 0)) != _equipped_at_start:
 				_complete()
 		S_SWING:
-			if not paused and Input.is_action_just_pressed("attack"):
-				_acc += 1.0
+			if _swings0 < 0:
+				_swings0 = p.swings
+			_acc = p.swings - _swings0
 			if _acc >= 3.0:
 				_complete()
 		S_DODGE:

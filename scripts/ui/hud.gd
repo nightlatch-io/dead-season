@@ -14,6 +14,7 @@ var portrait_initial: Label
 var needs_box: HBoxContainer
 var party_box: VBoxContainer
 var minimap: Minimap
+var action_bar: PanelContainer
 var clock_lbl: RichTextLabel
 var goal_lbl: RichTextLabel
 var goal_arrow: Control
@@ -219,6 +220,16 @@ func _ready() -> void:
 	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_shadowed(hint_lbl)
 	root.add_child(hint_lbl)
+	# --- the fixed action bar (bottom-center), clickable with the mouse
+	action_bar = load("res://scripts/ui/action_bar.gd").new()
+	action_bar.game = game
+	action_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	action_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	action_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	action_bar.visible = bool(Settings.get_val("action_bar", true))
+	root.add_child(action_bar)
+	if action_bar.visible:
+		hint_lbl.position.y = -150
 	# --- toasts (left, under the party), at most three short lines
 	toasts = VBoxContainer.new()
 	toasts.set_anchors_preset(Control.PRESET_CENTER_LEFT)
@@ -342,6 +353,12 @@ func _refresh() -> void:
 		return
 	if minimap.game == null:
 		minimap.game = game
+	if action_bar.game == null:
+		action_bar.game = game
+	var bar_on := bool(Settings.get_val("action_bar", true))
+	if action_bar.visible != bar_on:
+		action_bar.visible = bar_on
+		hint_lbl.position.y = -150 if bar_on else -44
 	var s := p.state()
 	name_lbl.text = p.sdef.get("name", "")
 	if _portrait_for != p.survivor_id:

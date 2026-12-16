@@ -77,6 +77,41 @@ func _game_focus() -> void:
 		await get_tree().process_frame
 
 
+## Click-to-move and the action bar.
+func _mouse_controls() -> void:
+	var p: Node = game.local_player
+	Settings.using_pad = false
+	await wait(0.2)
+	check(p.click_mover != null, "click-to-move is set up for the local player")
+	if p.click_mover == null:
+		return
+	var start: Vector3 = p.global_position
+	var goal := start + Vector3(6, 0, 4)
+	p.click_mover._click(goal)
+	await wait(3.0)
+	var d: float = Vector2(p.global_position.x - goal.x, p.global_position.z - goal.z).length()
+	check(d < 1.2, "clicking the ground walks there (%.1f m off)" % d)
+	check(p.click_mover.goal == null, "click-to-move stops on arrival")
+	# walking around a building: the path goes round, not into the wall
+	var bar: Control = game.hud.action_bar
+	check(bar != null and bar.visible, "action bar is on screen")
+	var no_focus := true
+	for b in bar.find_children("*", "Button", true, false):
+		if b.focus_mode != Control.FOCUS_NONE:
+			no_focus = false
+	check(no_focus, "action bar buttons never take controller focus")
+	bar._pack()
+	await wait(0.3)
+	check(game.open_menu is InventoryMenu, "action bar opens the pack")
+	game.close_menus_for_test()
+	await wait(0.2)
+	bar._map()
+	await wait(0.3)
+	check(game.open_menu is JournalMenu and game.open_menu.tabs.current_tab == JournalMenu.MAP_TAB, "action bar opens the map")
+	game.close_menus_for_test()
+	await wait(0.2)
+
+
 ## Walks the tutorial's world steps (crate, pack, weapon, walker, bag) for real.
 func _tutorial_flow() -> void:
 	game.start_tutorial()
@@ -130,6 +165,7 @@ func run() -> void:
 	await wait(2.0)
 	check(game.nav_ready, "navigation mesh baked")
 	await _game_focus()
+	await _mouse_controls()
 	await _tutorial_flow()
 	# --- build the palisade
 	GameState.add_to_stash("wood", 40)

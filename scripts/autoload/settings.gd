@@ -73,6 +73,8 @@ var data := {
 	# controls
 	"vibration": true,
 	"aim_assist": true,
+	"click_move": true,
+	"action_bar": true,          # the clickable bar along the bottom of the screen          # left click walks / attacks / uses (Diablo style); off: left click attacks
 	"stick_deadzone": 0.2,
 	"invert_zoom": false,
 	# gameplay
@@ -265,15 +267,15 @@ func rumble(weak: float, strong: float, duration: float) -> void:
 const PAD_GLYPHS := {"interact": "A", "dodge": "B", "reload": "X", "inventory": "Y", "attack": "RT", "aim": "LT",
 	"weapon_next": "RB", "weapon_prev": "LB", "pause": "Menu", "journal": "View", "sprint": "L3", "flashlight": "D-Pad Right",
 	"quick_use": "D-Pad Left", "zoom_in": "D-Pad Up", "zoom_out": "D-Pad Down", "narrate": "R3", "ui_accept": "A", "ui_cancel": "B",
-	"tab_next": "RB", "tab_prev": "LB", "ui_alt": "X", "ui_alt2": "Y"}
+	"tab_next": "RB", "tab_prev": "LB", "ui_alt": "X", "ui_alt2": "Y", "map": "View"}
 const KEY_GLYPHS := {"interact": "E", "dodge": "Space", "reload": "R", "inventory": "Tab", "attack": "LMB", "aim": "RMB",
 	"weapon_next": "2 / Wheel", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Caps Lock", "flashlight": "F",
 	"quick_use": "Q", "zoom_in": "Wheel Up", "zoom_out": "Wheel Down", "narrate": "N", "ui_accept": "Enter", "ui_cancel": "Esc",
-	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y"}
+	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y", "map": "M"}
 
 
 const PAD_ICONS := {"interact": "a", "dodge": "b", "reload": "x", "inventory": "y", "attack": "rt", "aim": "lt",
-	"weapon_next": "rb", "weapon_prev": "lb", "pause": "menu", "journal": "view", "sprint": "l3", "flashlight": "dpad_right",
+	"weapon_next": "rb", "weapon_prev": "lb", "pause": "menu", "journal": "view", "map": "view", "sprint": "l3", "flashlight": "dpad_right",
 	"quick_use": "dpad_left", "zoom_in": "dpad_up", "zoom_out": "dpad_down", "narrate": "r3", "ui_accept": "a", "ui_cancel": "b",
 	"tab_next": "rb", "tab_prev": "lb", "ui_alt": "x", "ui_alt2": "y", "move": "ls", "aim_stick": "rs", "zoom": "dpad"}
 const KEY_EXTRA := {"move": "W A S D", "aim_stick": "Mouse", "zoom": "Mouse Wheel", "sprint": "Shift"}
@@ -364,7 +366,8 @@ func _setup_input() -> void:
 	_ensure("zoom_in"); _add_key("zoom_in", [KEY_EQUAL, KEY_KP_ADD]); _add_mouse("zoom_in", MOUSE_BUTTON_WHEEL_UP); _add_pad("zoom_in", JOY_BUTTON_DPAD_UP)
 	_ensure("zoom_out"); _add_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT]); _add_pad("zoom_out", JOY_BUTTON_DPAD_DOWN)
 	_ensure("pause"); _add_key("pause", [KEY_ESCAPE, KEY_P]); _add_pad("pause", JOY_BUTTON_START)
-	_ensure("journal"); _add_key("journal", [KEY_J, KEY_M]); _add_pad("journal", JOY_BUTTON_BACK)
+	_ensure("journal"); _add_key("journal", [KEY_J]); _add_pad("journal", JOY_BUTTON_BACK)
+	_ensure("map"); _add_key("map", [KEY_M])
 	_ensure("narrate"); _add_key("narrate", [KEY_N]); _add_pad("narrate", JOY_BUTTON_RIGHT_STICK)  # skip / repeat narration
 	_ensure("dev_console"); _add_key("dev_console", [KEY_QUOTELEFT, KEY_F1])
 	_ensure("dev_browser"); _add_key("dev_browser", [KEY_F2])

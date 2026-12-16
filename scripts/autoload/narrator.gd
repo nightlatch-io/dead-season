@@ -236,7 +236,7 @@ func _build_subtitles() -> void:
 	_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_box.offset_bottom = -96
+	_box.offset_bottom = -128
 	_box.visible = false
 	_layer.add_child(_box)
 	var vb := VBoxContainer.new()
@@ -254,6 +254,7 @@ func _build_subtitles() -> void:
 	_hint.fit_content = true
 	_hint.scroll_active = false
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_hint.add_theme_font_size_override("normal_font_size", 15)
 	_hint.add_theme_color_override("default_color", Color(0.65, 0.6, 0.5))
 	vb.add_child(_hint)
@@ -295,8 +296,8 @@ func _place() -> void:
 	else:
 		_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		_box.offset_top = -96
-		_box.offset_bottom = -96
+		_box.offset_top = -128
+		_box.offset_bottom = -128
 		_text.custom_minimum_size.x = 760
 		_text.add_theme_font_size_override("font_size", 26)
 		_hint.visible = true

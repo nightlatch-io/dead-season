@@ -39,6 +39,16 @@ func run(dir: String) -> void:
 		await wait(4.0)
 		await shot("01c_updates")
 		up.queue_free()
+	if "--bar" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--size="):
+				get_window().mode = Window.MODE_WINDOWED
+				get_window().size = Vector2i(int(a.get_slice("=", 1).get_slice("x", 0)), int(a.get_slice("=", 1).get_slice("x", 1)))
+		main.new_game("mara")
+		await wait(6.0)
+		await shot("bar_%dx%d" % [get_window().size.x, get_window().size.y])
+		get_tree().quit()
+		return
 	if "--tutorial" in OS.get_cmdline_user_args():
 		await _tutorial_tour(main)
 		return
@@ -54,6 +64,12 @@ func run(dir: String) -> void:
 	GameState.set_weather("clear")
 	await wait(5.0)
 	await shot("02_homestead_day")
+	var g0: Node = get_tree().get_first_node_in_group("game_world")
+	g0.open_map()
+	await wait(1.0)
+	await shot("02b_map")
+	g0.close_menus_for_test()
+	await wait(0.3)
 	GameState.set_time(1, 18.3 * 60)
 	await wait(5.0)
 	await shot("03_homestead_dusk")

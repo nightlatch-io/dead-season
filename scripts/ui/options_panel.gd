@@ -217,6 +217,8 @@ func _audio(box: VBoxContainer) -> void:
 func _controls(box: VBoxContainer) -> void:
 	_toggle(box, "Controller vibration", "vibration")
 	_toggle(box, "Aim assist (controller)", "aim_assist")
+	_toggle(box, "Action bar along the bottom of the screen", "action_bar")
+	_toggle(box, "Left click moves (click the ground to walk, a walker to attack, Shift + click to swing)", "click_move")
 	_slider(box, "Stick dead zone", "stick_deadzone", 0.05, 0.5, 0.05)
 	_toggle(box, "Invert zoom", "invert_zoom")
 	var t := "[b]Xbox controller[/b]\nLeft stick move  ·  Right stick aim  ·  RT attack  ·  LT aim down sights\nA interact  ·  B dodge  ·  X reload  ·  Y backpack\nLB / RB switch weapon  ·  L3 run (toggle)  ·  R3 skip / replay narration  ·  D-pad up/down zoom  ·  D-pad left quick-use  ·  D-pad right flashlight\nMenu pause  ·  View journal\nIn menus: A select, B back, X / Y extra actions, LB / RB tabs\n\n"

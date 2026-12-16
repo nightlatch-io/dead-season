@@ -34,6 +34,11 @@ ICONS = {
     "sun": "lorc/sun", "moon": "lorc/moon", "defense": "delapouite/stone-wall", "beds": "delapouite/bed",
     "survivor": "delapouite/person", "food": "delapouite/meal", "water": "sbed/water-drop",
     "pack": "delapouite/backpack", "build": "lorc/hammer-nails", "time": "lorc/hourglass", "weight": "delapouite/weight",
+    "journal": "delapouite/book-cover", "menu": "lorc/cog", "flashlight": "delapouite/flashlight",
+    "area_map": "lorc/treasure-map", "fists": "skoll/fist", "kitchen_knife": "lorc/kitchen-knives",
+    "machete": "lorc/machete", "baseball_bat": "delapouite/baseball-bat", "lead_pipe": "delapouite/lead-pipe",
+    "wood_axe": "lorc/wood-axe", "pitchfork": "delapouite/pitchfork", "revolver": "skoll/revolver",
+    "hunting_rifle": "skoll/winchester-rifle", "shotgun": "sbed/shotgun", "crossbow": "carl-olsen/crossbow",
     "map": "lorc/compass", "craft": "lorc/anvil", "medicine": "sbed/medical-pack", "ammo": "lorc/bullets",
 }
 

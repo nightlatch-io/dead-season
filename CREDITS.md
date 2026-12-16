@@ -39,7 +39,7 @@ Skoll, Sbed, Carl Olsen and Zeromancer, under CC BY 3.0
 (creativecommons.org/licenses/by/3.0/). Recoloured and outlined by `tools/install_icons.py`.
 
 ## Interface art
-Frames, bars, rings and plates in `assets/ui/` are original, drawn by `tools/gen_ui_art.py`.
+Frames, bars, rings and plates in `assets/ui/` are original, drawn by `tools/gen_ui_art.py`; the action bar slots in `assets/ui/bar/` by `tools/gen_bar_art.py` (CC0).
 
 - Controller button icons (Xbox-style layout): drawn for this game by tools/gen_pad_glyphs.py, CC0. No Microsoft artwork is used.
 

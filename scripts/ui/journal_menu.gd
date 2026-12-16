@@ -4,6 +4,27 @@ extends GameMenu
 ## the homestead roster and statistics.
 
 
+const MAP_TAB := 5
+var start_tab := -1
+
+
+## The area around you, larger than the corner map: roads, buildings, the
+## palisade, exits, unsearched containers and your current goal.
+func _map(box: VBoxContainer) -> void:
+	box.add_child(UIKit.label(game.area_def.get("name", "") if game else "", 24, UIKit.GOLD))
+	var c := CenterContainer.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(c)
+	var m := Minimap.new()
+	m.game = game
+	m.meters = 70.0
+	m.custom_minimum_size = Vector2(440, 440)
+	if game and game.hud and game.hud.minimap:
+		m.objective_pos = game.hud.minimap.objective_pos
+	c.add_child(m)
+	box.add_child(UIKit.label("Up is the way the camera faces. Gold: your goal. Red: the dead nearby.", 18, UIKit.MUTED))
+
+
 func min_size() -> Vector2:
 	return Vector2(980, 0)
 
@@ -16,6 +37,9 @@ func build() -> void:
 	_town(tab_page("Wrenfield"))
 	_people(tab_page("Survivors"))
 	_stats(tab_page("Record"))
+	_map(tab_page("Map"))
+	if start_tab >= 0:
+		tabs.current_tab = clampi(start_tab, 0, tabs.get_tab_count() - 1)
 	footer("{tab_prev} {tab_next} switch tab    {ui_cancel} close")
 	body.add_child(UIKit.button("Close", close))
 

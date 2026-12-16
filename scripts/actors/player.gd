@@ -42,6 +42,8 @@ var interact_target: Interactable
 var searching_t := -1.0
 var searching: Interactable
 var near_fire := false
+var swings := 0                 # attacks made (the tutorial counts them)
+var click_mover: Node           # mouse click-to-move (local player only)
 # remote puppet
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -154,6 +156,20 @@ func _physics_process(delta: float) -> void:
 	if not paused_ui:
 		input = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var dir := Vector3(input.x, 0, input.y).rotated(Vector3.UP, game.cam_yaw())
+	if click_mover == null:
+		click_mover = load("res://scripts/actors/click_move.gd").new()
+		click_mover.player = self
+		click_mover.game = game
+		add_child(click_mover)
+	if input.length() > 0.2 or paused_ui or searching_t >= 0.0:
+		click_mover.cancel()
+		click_mover.attack_now = false
+		click_mover.face = Vector3.ZERO
+	else:
+		var cdir: Vector3 = click_mover.steer(delta)
+		if cdir != Vector3.ZERO:
+			dir = cdir
+			input = Vector2(cdir.x, cdir.z)
 	var spd := BASE_SPEED * float(sdef.get("speed", 1.0))
 	spd *= float(GameState.season().get("move_mult", 1.0))
 	var s := state()
@@ -226,6 +242,8 @@ func _physics_process(delta: float) -> void:
 				aim_dir = d.normalized()
 	elif dir.length() > 0.2:
 		aim_dir = dir.normalized()
+	if click_mover and click_mover.face != Vector3.ZERO:
+		aim_dir = click_mover.face
 	if Settings.using_pad and Settings.get_val("aim_assist", true) and (Input.is_action_pressed("attack") or Input.is_action_pressed("aim")):
 		var assist := _aim_assist(aim_dir, 14.0 if is_firearm() else 30.0, float(w.get("range", 2)) + 1.0)
 		if assist != Vector3.ZERO:
@@ -235,7 +253,7 @@ func _physics_process(delta: float) -> void:
 	rig.aiming = Input.is_action_pressed("aim") and not paused_ui
 	# --- actions
 	if not paused_ui:
-		if Input.is_action_pressed("attack") and attack_cd <= 0.0 and reload_t <= 0.0 and searching_t < 0.0 and not game.editor_active():
+		if _wants_attack() and attack_cd <= 0.0 and reload_t <= 0.0 and searching_t < 0.0 and not game.editor_active():
 			_attack()
 		if Input.is_action_just_pressed("reload"):
 			start_reload()
@@ -272,6 +290,22 @@ func _physics_process(delta: float) -> void:
 		sync_t = 0.05
 		Net.send_player_state({"p": global_position, "y": rotation.y, "m": moving / BASE_SPEED, "sw": rig.swing_t >= 0.0,
 			"ai": rig.aiming, "w": current_weapon_id(), "l": light_on, "sid": survivor_id, "d": dead})
+
+
+## Left mouse moves when click-to-move is on: then attacks come from clicking
+## a walker or Shift + click. The pad trigger and the attack key always attack.
+func _wants_attack() -> bool:
+	if click_mover and click_mover.enabled():
+		if click_mover.attack_now:
+			return true
+		for e in InputMap.action_get_events("attack"):
+			if e is InputEventKey and Input.is_physical_key_pressed(e.physical_keycode if e.physical_keycode else e.keycode):
+				return true
+		return false
+	# a click on the action bar (or any on-screen button) isn't a swing
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and get_viewport().gui_get_hovered_control() != null:
+		return false
+	return Input.is_action_pressed("attack")
 
 
 func _update_lights() -> void:
@@ -313,6 +347,9 @@ func _aim_assist(dir: Vector3, cone_deg: float, max_range: float) -> Vector3:
 # ================================================================== combat
 
 func _attack() -> void:
+	swings += 1
+	if click_mover:
+		click_mover.swung()
 	var w := weapon()
 	var s := state()
 	var fatigue_mult := 1.0 if float(s.get("fatigue", 0)) < 80 else 0.75

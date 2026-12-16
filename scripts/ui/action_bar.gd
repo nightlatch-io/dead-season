@@ -1,0 +1,209 @@
+extends PanelContainer
+## The fixed bar along the bottom of the screen: the equipped weapon and
+## mouse buttons for the pack, quick use, the light, the map, the journal and
+## the game menu. Each slot shows its key or controller button underneath.
+##
+## It is for the mouse only: no slot ever takes keyboard or controller focus,
+## so it can't pull focus away from a menu.
+
+var game: Node
+var _slots := {}          # id -> {"btn": Button, "key": RichTextLabel, "action": String}
+var _refresh_t := 0.0
+var _pad_shown := -1
+
+# id, icon, label under the slot, tooltip, input action (for the key), callback
+const SLOTS := [
+	["pack", "pack", "Pack", "Your pack: items, weapons and your survivor", "inventory", "_pack"],
+	["weapon", "", "Weapon", "Equipped weapon. Click to switch to the next one", "weapon_next", "_weapon"],
+	["quick", "medkit", "Use", "Quick use: eat, drink or heal, whatever you need most", "quick_use", "_quick"],
+	["light", "flashlight", "Light", "Flashlight on or off", "flashlight", "_light"],
+	["map", "area_map", "Map", "Map of this area", "map", "_map"],
+	["journal", "journal", "Journal", "Journal: tasks, seasons, the town and your people", "journal", "_journal"],
+	["menu", "menu", "Menu", "Game menu: options, save and quit", "pause", "_menu"],
+]
+const SLOT := 68.0
+# each slot gets its own colour so they read apart at a glance
+const TINT := {"pack": Color(0.93, 0.76, 0.52), "weapon": Color(0.86, 0.9, 0.96), "quick": Color(1.0, 0.5, 0.47),
+	"light": Color(1.0, 0.9, 0.5), "map": Color(0.9, 0.82, 0.62), "journal": Color(0.62, 0.8, 1.0), "menu": Color(0.84, 0.84, 0.86)}
+const COL := 80.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var plate := StyleBoxTexture.new()
+	plate.texture = load("res://assets/ui/bar/plate.png")
+	plate.texture_margin_left = 24
+	plate.texture_margin_right = 24
+	plate.texture_margin_top = 24
+	plate.texture_margin_bottom = 8
+	plate.content_margin_left = 16
+	plate.content_margin_right = 16
+	plate.content_margin_top = 12
+	plate.content_margin_bottom = 6
+	add_theme_stylebox_override("panel", plate)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	add_child(row)
+	var st := {}
+	for state in ["normal", "hover", "pressed"]:
+		var t := StyleBoxTexture.new()
+		t.texture = load("res://assets/ui/bar/%s.png" % {"normal": "slot", "hover": "slot_hover", "pressed": "slot_down"}[state])
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			t.set_texture_margin(side, 14)
+		st[state] = t
+	for s in SLOTS:
+		var col := VBoxContainer.new()
+		col.custom_minimum_size = Vector2(COL, 0)
+		col.add_theme_constant_override("separation", 0)
+		row.add_child(col)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(SLOT, SLOT)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.tooltip_text = s[3]
+		b.add_theme_stylebox_override("normal", st["normal"])
+		b.add_theme_stylebox_override("hover", st["hover"])
+		b.add_theme_stylebox_override("pressed", st["pressed"])
+		b.add_theme_stylebox_override("hover_pressed", st["pressed"])
+		b.pressed.connect(Callable(self, s[5]))
+		b.mouse_entered.connect(func(): Audio.ui("ui_move"))
+		col.add_child(b)
+		var ic := TextureRect.new()
+		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ic.offset_left = 11
+		ic.offset_top = 11
+		ic.offset_right = -11
+		ic.offset_bottom = -11
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if s[1] != "":
+			ic.texture = UIKit.icon(s[1])
+		ic.self_modulate = TINT.get(s[0], Color.WHITE)
+		b.add_child(ic)
+		# key or controller button, in the top-right corner (as action bars do)
+		var k := RichTextLabel.new()
+		k.bbcode_enabled = true
+		k.fit_content = true
+		k.scroll_active = false
+		k.autowrap_mode = TextServer.AUTOWRAP_OFF
+		k.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		k.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		k.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		k.offset_left = -80
+		k.offset_right = 9
+		k.offset_top = -11
+		k.add_theme_font_size_override("normal_font_size", 16)
+		k.add_theme_color_override("default_color", UIKit.PAPER)
+		k.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+		k.add_theme_constant_override("outline_size", 4)
+		b.add_child(k)
+		# a count in the bottom-right corner (rounds loaded)
+		var n := Label.new()
+		n.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		n.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		n.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		n.offset_right = -10
+		n.offset_bottom = -6
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		n.add_theme_font_size_override("font_size", 16)
+		n.add_theme_color_override("font_color", UIKit.PAPER)
+		n.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+		n.add_theme_constant_override("outline_size", 5)
+		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(n)
+		var name_l := Label.new()
+		name_l.text = s[2]
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_l.custom_minimum_size = Vector2(COL, 0)
+		name_l.clip_text = true
+		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_l.add_theme_font_size_override("font_size", 16)
+		name_l.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
+		name_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		name_l.add_theme_constant_override("outline_size", 5)
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(name_l)
+		_slots[s[0]] = {"btn": b, "key": k, "icon": ic, "count": n, "name": name_l, "action": s[4], "tip": s[3]}
+	_refresh()
+
+
+func _process(delta: float) -> void:
+	_refresh_t -= delta
+	if _refresh_t <= 0.0:
+		_refresh_t = 0.25
+		_refresh()
+
+
+func _refresh() -> void:
+	var pad := 1 if Settings.show_pad() else 0
+	if pad != _pad_shown:
+		_pad_shown = pad
+		for id in _slots:
+			var sl: Dictionary = _slots[id]
+			sl["key"].text = "[right]%s[/right]" % Settings.prompt_bb(sl["action"], 30)
+			sl["btn"].tooltip_text = "%s  (%s)" % [sl["tip"], Settings.prompt(sl["action"]).trim_prefix("[").trim_suffix("]")]
+	var p: Node = game.local_player if game else null
+	if p == null or not is_instance_valid(p):
+		return
+	var wid: String = p.current_weapon_id()
+	var w: Dictionary = p.weapon()
+	var ws: Dictionary = _slots["weapon"]
+	ws["icon"].texture = UIKit.icon(wid)
+	ws["name"].text = str(w.get("name", wid)).get_slice(" ", str(w.get("name", wid)).get_slice_count(" ") - 1)
+	ws["btn"].tooltip_text = "%s. Click to switch to the next weapon  (%s)" % [w.get("name", wid), Settings.prompt("weapon_next").trim_prefix("[").trim_suffix("]")]
+	ws["count"].text = str(int(p.state().get("mags", {}).get(wid, 0))) if w.has("ammo") else ""
+	_slots["light"]["icon"].self_modulate = TINT["light"] if p.light_on else Color(0.62, 0.6, 0.56)
+
+
+func _player() -> Node:
+	var p: Node = game.local_player if game else null
+	return p if p and is_instance_valid(p) and not p.dead else null
+
+
+func _free() -> bool:
+	return game != null and not game.ui_blocking()
+
+
+func _pack() -> void:
+	if _free() and _player():
+		Audio.ui("ui_accept")
+		game.show_menu(InventoryMenu.new())
+
+
+func _weapon() -> void:
+	var p := _player()
+	if p:
+		p.cycle_weapon(1)
+		_refresh()
+
+
+func _quick() -> void:
+	var p := _player()
+	if p:
+		p.quick_use()
+
+
+func _light() -> void:
+	var p := _player()
+	if p:
+		p.light_on = not p.light_on
+		Audio.ui("ui_move")
+		_refresh()
+
+
+func _map() -> void:
+	if _free():
+		Audio.ui("ui_accept")
+		game.open_map()
+
+
+func _journal() -> void:
+	if _free():
+		Audio.ui("ui_accept")
+		game.show_menu(JournalMenu.new())
+
+
+func _menu() -> void:
+	if _free():
+		game.open_pause()
