@@ -139,6 +139,19 @@ func _build_ui() -> void:
 	ver.position = Vector2(24, -36)
 	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	root.add_child(ver)
+	# reaching the title means this version starts fine (the updater keeps it)
+	Updater.mark_boot_ok()
+	# update status: downloads happen in the background and never block play
+	var upd := UIKit.label("", 18, UIKit.GOLD)
+	upd.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	upd.position = Vector2(24, -64)
+	upd.autowrap_mode = TextServer.AUTOWRAP_OFF
+	root.add_child(upd)
+	var tick := Timer.new()
+	tick.wait_time = 0.5
+	tick.autostart = true
+	tick.timeout.connect(func(): upd.text = Updater.status)
+	upd.add_child(tick)
 	sub_layer = root
 	UIKit.focus_first(menu)
 
