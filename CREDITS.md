@@ -57,3 +57,7 @@ The fonts in `assets/fonts/` are under the SIL Open Font License 1.1.
 
 ## Engine
 Godot Engine 4.8 (MIT).
+
+## Steam library artwork
+`assets/steam/` is our own: renders of the game, graded and lettered by
+`tools/gen_steam_art.py` with the title font (SIL OFL, see `assets/fonts/OFL.txt`). CC0.

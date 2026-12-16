@@ -240,3 +240,13 @@ func _gameplay(box: VBoxContainer) -> void:
 	_row(box, "Saves (same files work on Linux and Windows)", b)
 	var m := UIKit.button("Open mods folder", func(): OS.shell_open(ProjectSettings.globalize_path("user://mods")), 360)
 	_row(box, "Mods (loaded at start, or 'reload' in the console)", m)
+	# library artwork for a non-Steam shortcut (Big Picture, library grid)
+	var st_note := UIKit.label("", 16, Color(0.8, 0.78, 0.7))
+	st_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var st := UIKit.button("Add artwork to Steam", func(): pass, 360)
+	st.pressed.connect(func():
+		var msg: String = load("res://scripts/util/steam_art.gd").new().install(Input.is_key_pressed(KEY_SHIFT))
+		st_note.text = msg)
+	st.tooltip_text = "After adding Dead Season to Steam as a non-Steam game, this puts its cover, banner, hero image, logo and icon in your Steam library. Shift+click replaces artwork you set yourself (the old files are backed up)."
+	_row(box, "Steam library artwork (non-Steam game)", st)
+	box.add_child(st_note)

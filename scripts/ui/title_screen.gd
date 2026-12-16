@@ -13,6 +13,12 @@ var post: ColorRect
 
 
 func _ready() -> void:
+	# started from a non-Steam shortcut: give it library artwork, once
+	if OS.get_environment("SteamGameId") != "" and not FileAccess.file_exists("user://steam_art.txt"):
+		var msg: String = load("res://scripts/util/steam_art.gd").new().install(false)
+		print("Steam artwork: ", msg)
+		if msg.begins_with("Added"):
+			FileAccess.open("user://steam_art.txt", FileAccess.WRITE).store_string(msg)
 	GameState.active = false
 	GameState.day = 1
 	GameState.minute = 18.4 * 60.0

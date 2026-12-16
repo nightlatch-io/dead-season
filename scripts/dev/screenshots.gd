@@ -39,6 +39,9 @@ func run(dir: String) -> void:
 		await wait(4.0)
 		await shot("01c_updates")
 		up.queue_free()
+	if "--steam" in OS.get_cmdline_user_args():
+		await _steam_tour(main)
+		return
 	if "--art" in OS.get_cmdline_user_args():
 		await _art_tour(main)
 		return
@@ -145,6 +148,37 @@ const ART_SPOTS := [
 	["outskirts", Vector3(-5.5, 0, 2), "a11_under_canopy"],
 	["outskirts", Vector3(-14, 0, 2), "a12_inside_gas"],
 ]
+
+
+## Key-art renders for the Steam library images (tools/gen_steam_art.py
+## crops and letters them): dusk light, no HUD, wide camera.
+const STEAM_SPOTS := [
+	["market", Vector3(-14, 0, -9), 26.0, 17.6, "k1_market_dusk"],
+	["homestead", Vector3(-20, 0, 16), 28.0, 17.8, "k2_homestead_dusk"],
+	["outskirts", Vector3(-4, 0, 6), 26.0, 17.7, "k3_outskirts_dusk"],
+	["market", Vector3(-16, 0, -11), 15.0, 17.6, "k4_market_close"],
+]
+
+
+func _steam_tour(main: Node) -> void:
+	main.new_game("mara")
+	await wait(2.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	game.hud.visible = false
+	var cur := "homestead"
+	for sp in STEAM_SPOTS:
+		if sp[0] != cur:
+			game.load_area(sp[0], Vector2.INF)
+			cur = sp[0]
+			await wait(3.0)
+		GameState.set_time(GameState.day, float(sp[3]) * 60)
+		GameState.set_weather("clear")
+		game.local_player.global_position = sp[1]
+		game.cam_dist = float(sp[2])
+		Narrator.stop()
+		await wait(3.0)
+		await shot(sp[4])
+	get_tree().quit()
 
 
 func _art_tour(main: Node) -> void:

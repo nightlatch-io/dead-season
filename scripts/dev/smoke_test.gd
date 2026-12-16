@@ -185,6 +185,8 @@ func run() -> void:
 	await _game_focus()
 	await _mouse_controls()
 	await _roof_fade()
+	for f in ["capsule", "wide", "hero", "logo", "icon"]:
+		check(FileAccess.get_file_as_bytes("res://assets/steam/%s.png" % f).size() > 1000, "Steam artwork %s ships with the game" % f)
 	await _tutorial_flow()
 	# --- build the palisade
 	GameState.add_to_stash("wood", 40)

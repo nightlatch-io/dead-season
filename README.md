@@ -35,6 +35,20 @@ tools/publish.sh
 It runs the smoke test, bumps `version.json`, pushes, builds a patch (or a full
 build when a patch can't carry the change), tests it and uploads the release.
 
+## Playing through Steam (Big Picture, Steam Deck)
+
+Add the game in Steam with **Games > Add a Non-Steam Game to My Library**, picking
+`DeadSeason.x86_64` (Linux) or `DeadSeason.exe` (Windows). The first time you start it
+from Steam, the game puts its own library artwork (cover, banner, hero image, logo,
+icon) into Steam's `userdata/<you>/config/grid` folder; restart Steam to see it. You can
+also do it from **Options > Gameplay > Add artwork to Steam**. It never replaces artwork
+you set yourself (Shift+click to replace it; the old files are copied to
+`grid/dead_season_backup`), and it never edits Steam's settings files.
+
+To set it by hand instead: right-click the game in Steam, **Manage > Set custom artwork**
+for the cover and hero, and pick the files from `assets/steam/` in the source
+(capsule.png, hero.png, logo.png, wide.png, icon.png).
+
 ## Controls
 
 The game works fully on an Xbox controller, including every menu, the
