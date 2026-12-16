@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.3.1",
+  "build": 6,
+  "notes": [
+   "New, longer tutorial: move, look around, use the camera and run first, then walk somewhere, search a crate, use an item, equip a weapon, swap, swing and dodge. Only then does one walker appear, about 30 m away up the road, after a warning",
+   "Every control prompt now shows the Xbox controller buttons (or your keys when you play on keyboard)",
+   "Character select: all four cards and their buttons line up",
+   "Controller focus can no longer slip behind an open window (update window, menus, pack)",
+   "This update window now shows each step: connecting, what it found and how big it is, download progress, the checksum, and the result",
+   "The title screen is music only",
+   "This update clears saved games once, so everyone starts fresh"
+  ]
+ },
+ {
   "version": "0.3.0",
   "build": 5,
   "notes": [
