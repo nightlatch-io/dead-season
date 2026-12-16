@@ -3,6 +3,12 @@ extends Control
 ## and what it changed, or finds a newer one, starts the download (the Updater
 ## autoload does the work) and lists what the new version brings.
 ## Never blocks: no network just means "couldn't check".
+## Also opens by itself at every launch (title screen) and stays until closed:
+## it says what it's doing, and after an update what changed.
+
+const SEEN := "user://last_seen_build.txt"
+var _check_t := 0.0
+var _just_updated := false
 
 var _http: HTTPRequest
 var _status: Label
@@ -30,24 +36,32 @@ func _ready() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
 	p.add_child(vb)
-	vb.add_child(UIKit.heading("Updates", 38))
+	var seen := _seen_build()
+	_just_updated = seen > 0 and Updater.current_build > seen
+	_save_seen()
+	vb.add_child(UIKit.heading("Updated to %s" % Updater.current_version if _just_updated else "Updates", 38))
 	vb.add_child(UIKit.label("Installed: version %s  ·  build %d%s" % [Updater.current_version, Updater.current_build,
 		"  (patched)" if Updater.patch_loaded else ""], 20, UIKit.MUTED))
 	_status = UIKit.label("Checking for updates...", 26, UIKit.PAPER)
 	vb.add_child(_status)
 	_notes = UIKit.rich("")
-	_notes.custom_minimum_size = Vector2(760, 120)
+	_notes.custom_minimum_size = Vector2(740, 0)
 	_notes.fit_content = true
 	_notes.add_theme_font_size_override("normal_font_size", 21)
 	_notes.add_theme_font_size_override("bold_font_size", 22)
-	vb.add_child(_notes)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, 330)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	sc.add_child(_notes)
+	vb.add_child(sc)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	vb.add_child(row)
 	_restart = UIKit.button("Restart Now", _restart_game, 300)
 	_restart.visible = false
 	row.add_child(_restart)
-	var back := UIKit.button("Back", func():
+	var back := UIKit.button("Continue" if _just_updated else "Close", func():
 		Audio.ui("ui_back")
 		queue_free(), 200)
 	row.add_child(back)
@@ -68,7 +82,39 @@ func _check() -> void:
 
 func _offline() -> void:
 	_status.text = "Couldn't reach the update server. You can keep playing this version."
-	_show_notes(_local_history(), Updater.current_build, "This version")
+	_show_local()
+
+
+func _show_local() -> void:
+	if _just_updated:
+		_show_since(_local_history(), _seen_before, "What's new")
+	else:
+		_show_notes(_local_history(), Updater.current_build, "What's in this version")
+
+
+var _seen_before := 0
+
+
+func _seen_build() -> int:
+	var f := FileAccess.open(SEEN, FileAccess.READ)
+	_seen_before = int(f.get_as_text().strip_edges()) if f else 0
+	return _seen_before
+
+
+func _save_seen() -> void:
+	var f := FileAccess.open(SEEN, FileAccess.WRITE)
+	if f:
+		f.store_string(str(Updater.current_build))
+
+
+func _show_since(hist: Array, since: int, head: String) -> void:
+	var lines := ""
+	for e in hist:
+		if int(e.get("build", 0)) > since and int(e.get("build", 0)) <= Updater.current_build:
+			lines += "[b][color=#e8c66a]%s[/color][/b]\n" % e.get("version", "")
+			for n in e.get("notes", []):
+				lines += "  •  %s\n" % n
+	_notes.text = "[b]%s[/b]\n%s" % [head, lines] if lines != "" else ""
 
 
 func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
@@ -82,10 +128,10 @@ func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByt
 	_manifest = m
 	var latest := int(m["build"])
 	if latest <= Updater.current_build:
-		_status.text = "You're up to date."
-		_show_notes(_local_history(), Updater.current_build, "What's in this version")
+		_status.text = "You're up to date: version %s, build %d." % [Updater.current_version, Updater.current_build]
+		_show_local()
 		return
-	_status.text = "Version %s is out." % m.get("version", "")
+	_status.text = "Version %s is out. Downloading it now; you can keep playing." % m.get("version", "")
 	var hist: Array = m.get("history", [])
 	var lines := ""
 	for e in hist:
@@ -119,13 +165,18 @@ func _show_notes(hist: Array, build: int, head: String) -> void:
 func _process(_d: float) -> void:
 	if _manifest.is_empty() or int(_manifest.get("build", 0)) <= Updater.current_build:
 		return
+	_check_t += _d
+	if _check_t > 25.0 and Updater.status == "" and not Updater.update_ready:
+		_status.text = "Version %s is out, but it couldn't be downloaded right now. It will try again next launch." % _manifest.get("version", "")
+		return
 	if Updater.update_ready:
 		_status.text = "Version %s is downloaded. Restart to play it." % _manifest.get("version", "")
 		if not _restart.visible:
 			_restart.visible = true
 			_restart.grab_focus()
 	elif Updater.status != "":
-		_status.text = Updater.status
+		_status.text = Updater.status + "  You can keep playing."
+		_check_t = 0.0
 	elif not Updater._enabled():
 		_status.text = "Version %s is out. Download it from the GitHub releases page." % _manifest.get("version", "")
 

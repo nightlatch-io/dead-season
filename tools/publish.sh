@@ -6,6 +6,7 @@
 #   tools/publish.sh            # next version (0.2.3 -> 0.2.4), small patch if possible
 #   tools/publish.sh 0.3.0      # choose the version number
 #   tools/publish.sh --full     # force a full build (new executable for everyone)
+#   tools/publish.sh --resume v0.3.0   # finish an upload that was cut off
 #   tools/publish.sh -m "Fixed the crew picker" -m "Loot bags look like bags"
 #                               # what's new (shown in the game); without -m the
 #                               # commit messages since the last release are used
@@ -30,16 +31,55 @@ mkdir -p "$R"
 GODOT=${GODOT:-godot}
 
 FORCE_FULL=0
+RESUME=""
 NEWV=""
 NOTES_FILE=$(mktemp)
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--full) FORCE_FULL=1 ;;
+		--resume) shift; RESUME="$1" ;;
 		-m) shift; echo "$1" >> "$NOTES_FILE" ;;
 		*) NEWV="$1" ;;
 	esac
 	shift
 done
+
+upload_release() {
+	echo "== Uploading $TAG to live"
+	# Files go up one at a time into a draft (each retried), then manifest.json,
+	# and only then is the release made public, so players never see a release
+	# whose files are still missing.
+	FILES=()
+	if [ "$KIND" = patch ]; then
+		FILES+=("$OUT/patch-linux.pck" "$OUT/patch-windows.pck")
+		NOTES="Update $NEWV (small patch). Games already installed update themselves on launch."
+	else
+		[ -f "$OUT/DeadSeason-$NEWV-setup.exe" ] && FILES+=("$OUT/DeadSeason-$NEWV-setup.exe")
+		FILES+=("$OUT/DeadSeason-windows-x86_64.exe" "$OUT/DeadSeason-linux-x86_64")
+		NOTES="Dead Season $NEWV. New on Windows: run DeadSeason-$NEWV-setup.exe. New on Linux: download DeadSeason-linux-x86_64, make it executable and run it. Installed games update themselves on launch."
+	fi
+	gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft --title "Dead Season $NEWV" --notes "$NOTES"
+	for f in "${FILES[@]}" "$OUT/manifest.json"; do
+		echo "   $(basename "$f") ($(( $(stat -c %s "$f") / 1048576 )) MB)"
+		ok=0
+		for try in 1 2 3 4; do
+			if gh release upload "$TAG" --repo "$REPO" --clobber "$f"; then ok=1; break; fi
+			echo "   retrying in $((try * 15)) s"; sleep $((try * 15))
+		done
+		[ "$ok" = 1 ] || { echo "Upload failed (network?). Finish it later with: tools/publish.sh --resume $TAG"; exit 1; }
+	done
+	gh release edit "$TAG" --repo "$REPO" --draft=false --latest >/dev/null
+	rm -f "$OUT"/base-*.pck
+	echo "== Done: $TAG is on live ($KIND)"
+}
+
+if [ -n "$RESUME" ]; then
+	TAG="$RESUME"; OUT="$R/$TAG"; NEWV="${TAG#v}"
+	[ -f "$OUT/manifest.json" ] || { echo "Nothing to resume in $OUT"; exit 1; }
+	KIND=$( [ -f "$OUT/patch-linux.pck" ] && echo patch || echo full )
+	upload_release
+	exit 0
+fi
 
 [ -z "$(git status --porcelain)" ] || { echo "Commit or stash your changes first."; git status --short | head; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "Sign in first: gh auth login"; exit 1; }
@@ -169,16 +209,4 @@ if a[6] == "patch":
 json.dump(m, open(a[2], "w"), indent=1)
 EOF
 
-echo "== Uploading $TAG to live"
-FILES=("$OUT/manifest.json")
-if [ "$KIND" = patch ]; then
-	FILES+=("$OUT/patch-linux.pck" "$OUT/patch-windows.pck")
-	NOTES="Update $NEWV (small patch). Games already installed update themselves on launch."
-else
-	FILES+=("$OUT/DeadSeason-linux-x86_64" "$OUT/DeadSeason-windows-x86_64.exe")
-	[ -f "$OUT/DeadSeason-$NEWV-setup.exe" ] && FILES+=("$OUT/DeadSeason-$NEWV-setup.exe")
-	NOTES="Dead Season $NEWV. New on Windows: run DeadSeason-$NEWV-setup.exe. New on Linux: download DeadSeason-linux-x86_64, make it executable and run it. Installed games update themselves on launch."
-fi
-gh release create "$TAG" --repo "$REPO" --title "Dead Season $NEWV" --notes "$NOTES" --latest "${FILES[@]}"
-rm -f "$OUT"/base-*.pck
-echo "== Done: $TAG is on live ($KIND)"
+upload_release

@@ -114,7 +114,6 @@ func _build_ui() -> void:
 	var tag := UIKit.label("Hold the homestead. Survive the seasons. Take back Wrenfield.", 24, UIKit.PAPER)
 	if not has_meta("spoke"):
 		set_meta("spoke", true)
-		get_tree().create_timer(1.2).timeout.connect(func(): Narrator.say("Hold the homestead. Survive the seasons. Take back Wrenfield."))
 	tag.autowrap_mode = TextServer.AUTOWRAP_OFF
 	col.add_child(tag)
 	var sp := Control.new()
@@ -154,6 +153,10 @@ func _build_ui() -> void:
 	upd.add_child(tick)
 	sub_layer = root
 	UIKit.focus_first(menu)
+	# once per launch: say what the updater is doing, until the player closes it
+	if not Engine.has_meta("update_popup_shown") and DisplayServer.get_name() != "headless":
+		Engine.set_meta("update_popup_shown", true)
+		_sub(load("res://scripts/ui/update_panel.gd").new())
 
 
 func _sub(panel: Control) -> void:
