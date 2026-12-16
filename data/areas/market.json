@@ -1,62 +1,579 @@
 {
-  "areas": [
-    {"id": "market", "name": "Mill Street Market", "kind": "district", "size": [120, 120], "seed": 1314,
-     "music": "town", "night_music": "night", "ground": "town", "travel_minutes": 60, "danger": 1.4, "requires": "outskirts_visited",
-     "desc": "Wrenfield's heart: the general store, Holloway's Pharmacy, Ashby Hardware.",
-     "player_spawn": [-50, 0], "arrive_at": [-50, 0],
-     "yields": {"cloth": 2, "nails": 2, "canned_beans": 1},
-     "interactables": [
-       {"type": "travel", "pos": [-54, 4], "label": "Road home"},
-       {"type": "rescue", "survivor": "wren", "pos": [20, 22], "label": "Wren Ashby (hiding in the hardware store)"},
-       {"type": "rescue", "survivor": "karen", "pos": [-14, -19], "label": "Karen Brooks (locked in the pharmacy)"},
-       {"type": "nest", "id": "mkt_nest1", "pos": [2, -26], "hp": 450, "spawn": {"walker": 3, "bloater": 1}, "interval": 20},
-       {"type": "nest", "id": "mkt_nest2", "pos": [34, -4], "hp": 450, "spawn": {"walker": 2, "runner": 2}, "interval": 20},
-       {"type": "container", "id": "mkt_general1", "kind": "cabinet", "pos": [-16, -14], "loot_table": "shop", "respawn_days": 4},
-       {"type": "container", "id": "mkt_general2", "kind": "cabinet", "pos": [-12, -16], "loot_table": "shop", "respawn_days": 4},
-       {"type": "container", "id": "mkt_general3", "kind": "fridge", "pos": [-20, -16], "loot_table": "kitchen", "respawn_days": 4},
-       {"type": "container", "id": "mkt_pharm1", "kind": "cabinet", "pos": [14, -16], "loot_table": "pharmacy", "respawn_days": 5},
-       {"type": "container", "id": "mkt_pharm2", "kind": "cabinet", "pos": [18, -14], "loot_table": "pharmacy", "respawn_days": 5},
-       {"type": "container", "id": "mkt_hw1", "kind": "crate", "pos": [16, 18], "loot_table": "hardware", "respawn_days": 4},
-       {"type": "container", "id": "mkt_hw2", "kind": "crate", "pos": [24, 18], "loot_table": "hardware", "respawn_days": 4},
-       {"type": "container", "id": "mkt_pawn", "kind": "safe", "pos": [-16, 18], "loot_table": "gunsafe", "respawn_days": 0},
-       {"type": "container", "id": "mkt_car1", "kind": "car", "pos": [-30, 4], "loot_table": "car", "respawn_days": 6},
-       {"type": "container", "id": "mkt_car2", "kind": "car", "pos": [6, 6], "loot_table": "car", "respawn_days": 6},
-       {"type": "note", "pos": [-24, -6], "text": "Chalk on the bank's steps:\n\n'MILL ST IS LOST. THEY NEST IN THE BAKERY AND THE BANDSTAND. WREN - STAY ON THE ROOF.'"}
+ "areas": [
+  {
+   "id": "market",
+   "name": "Mill Street Market",
+   "kind": "district",
+   "size": [
+    120,
+    120
+   ],
+   "seed": 1314,
+   "music": "town",
+   "night_music": "night",
+   "ground": "town",
+   "travel_minutes": 60,
+   "danger": 1.4,
+   "requires": "outskirts_visited",
+   "desc": "Wrenfield's heart: the general store, Holloway's Pharmacy, Ashby Hardware.",
+   "player_spawn": [
+    -50,
+    0
+   ],
+   "arrive_at": [
+    -50,
+    0
+   ],
+   "yields": {
+    "cloth": 2,
+    "scrap": 2,
+    "canned_beans": 1
+   },
+   "interactables": [
+    {
+     "type": "travel",
+     "pos": [
+      -54,
+      4
      ],
-     "props": [
-       {"type": "road", "from": [-60, 0], "to": [60, 0], "width": 9},
-       {"type": "road", "from": [0, -60], "to": [0, 60], "width": 7},
-       {"type": "plaza", "pos": [0, 0], "size": [22, 22]},
-       {"type": "shop", "pos": [-16, -18], "rot": 0, "size": [14, 9], "height": 6, "wall": "#6a5040", "roof": "#2a2420", "label": "GENERAL STORE"},
-       {"type": "shop", "pos": [16, -18], "rot": 0, "size": [12, 9], "height": 6, "wall": "#7a7468", "roof": "#2a3030", "label": "HOLLOWAY'S PHARMACY"},
-       {"type": "shop", "pos": [20, 20], "rot": 180, "size": [16, 10], "height": 7, "wall": "#5a3a2a", "roof": "#2a2422", "label": "ASHBY HARDWARE"},
-       {"type": "shop", "pos": [-16, 20], "rot": 180, "size": [12, 9], "height": 6, "wall": "#4a4a52", "roof": "#22222a", "label": "PAWN & LOAN"},
-       {"type": "shop", "pos": [2, -30], "rot": 0, "size": [12, 10], "height": 6, "wall": "#7a5a3a", "roof": "#3a2a1a", "label": "MILL ST BAKERY", "ruined": true},
-       {"type": "shop", "pos": [-36, -18], "rot": 0, "size": [12, 10], "height": 8, "wall": "#7a7a70", "roof": "#3a3a3a", "label": "FIRST WRENFIELD BANK"},
-       {"type": "house", "pos": [-36, 20], "rot": 180, "size": [10, 9], "height": 6, "wall": "#5a4a4a", "roof": "#2a1a1a", "boarded": true},
-       {"type": "house", "pos": [38, 20], "rot": 180, "size": [10, 9], "height": 6, "wall": "#4a5a4a", "roof": "#1a2a1a", "ruined": true},
-       {"type": "house", "pos": [38, -20], "rot": 0, "size": [10, 9], "height": 6, "wall": "#6a5a4a", "roof": "#2a1a1a"},
-       {"type": "bandstand", "pos": [0, 0]},
-       {"type": "car", "pos": [-30, 4], "rot": 85}, {"type": "car", "pos": [6, 6], "rot": 30, "wrecked": true},
-       {"type": "car", "pos": [-8, -3], "rot": 100, "wrecked": true}, {"type": "car", "pos": [30, -2], "rot": 260},
-       {"type": "barricade", "pos": [46, 0], "rot": 90}, {"type": "barricade", "pos": [0, 46], "rot": 0},
-       {"type": "lamp", "pos": [-12, -6]}, {"type": "lamp", "pos": [12, -6]}, {"type": "lamp", "pos": [-12, 6]}, {"type": "lamp", "pos": [12, 6]},
-       {"type": "bodies", "pos": [-4, 10], "count": 8}, {"type": "bodies", "pos": [26, -8], "count": 5},
-       {"type": "fire_barrel", "pos": [-44, 6]},
-       {"type": "sign", "pos": [-46, -6], "text": "MILL STREET\nEst. 1871"}
+     "label": "Road home"
+    },
+    {
+     "type": "rescue",
+     "survivor": "wren",
+     "pos": [
+      20,
+      22
      ],
-     "scatter": [
-       {"type": "tree", "count": 30, "min_r": 52, "max_r": 85},
-       {"type": "debris", "count": 90, "min_r": 0, "max_r": 50},
-       {"type": "bush", "count": 25, "min_r": 30, "max_r": 80, "avoid_road": true},
-       {"type": "grass", "count": 1, "density": 0.35}
+     "label": "Wren Ashby (hiding in the hardware store)"
+    },
+    {
+     "type": "rescue",
+     "survivor": "karen",
+     "pos": [
+      -14,
+      -19
      ],
-     "spawns": [
-       {"enemy": "walker", "count": 16, "pos": [0, 0], "radius": 40},
-       {"enemy": "runner", "count": 4, "pos": [10, -10], "radius": 20},
-       {"enemy": "bloater", "count": 3, "pos": [0, -24], "radius": 10},
-       {"enemy": "brute", "count": 1, "pos": [30, -4], "radius": 4}
+     "label": "Karen Brooks (locked in the pharmacy)"
+    },
+    {
+     "type": "nest",
+     "id": "mkt_nest1",
+     "pos": [
+      2,
+      -26
      ],
-     "night_spawns": {"interval": 7, "max_alive": 34, "types": {"walker": 5, "runner": 4, "bloater": 1, "brute": 0.3}}}
-  ]
+     "hp": 450,
+     "spawn": {
+      "walker": 3,
+      "bloater": 1
+     },
+     "interval": 20
+    },
+    {
+     "type": "nest",
+     "id": "mkt_nest2",
+     "pos": [
+      34,
+      -4
+     ],
+     "hp": 450,
+     "spawn": {
+      "walker": 2,
+      "runner": 2
+     },
+     "interval": 20
+    },
+    {
+     "type": "container",
+     "id": "mkt_general1",
+     "kind": "cabinet",
+     "pos": [
+      -16,
+      -14
+     ],
+     "loot_table": "shop",
+     "respawn_days": 4
+    },
+    {
+     "type": "container",
+     "id": "mkt_general2",
+     "kind": "cabinet",
+     "pos": [
+      -12,
+      -16
+     ],
+     "loot_table": "shop",
+     "respawn_days": 4
+    },
+    {
+     "type": "container",
+     "id": "mkt_general3",
+     "kind": "fridge",
+     "pos": [
+      -20,
+      -16
+     ],
+     "loot_table": "kitchen",
+     "respawn_days": 4
+    },
+    {
+     "type": "container",
+     "id": "mkt_pharm1",
+     "kind": "cabinet",
+     "pos": [
+      14,
+      -16
+     ],
+     "loot_table": "pharmacy",
+     "respawn_days": 5
+    },
+    {
+     "type": "container",
+     "id": "mkt_pharm2",
+     "kind": "cabinet",
+     "pos": [
+      18,
+      -14
+     ],
+     "loot_table": "pharmacy",
+     "respawn_days": 5
+    },
+    {
+     "type": "container",
+     "id": "mkt_hw1",
+     "kind": "crate",
+     "pos": [
+      16,
+      18
+     ],
+     "loot_table": "hardware",
+     "respawn_days": 4
+    },
+    {
+     "type": "container",
+     "id": "mkt_hw2",
+     "kind": "crate",
+     "pos": [
+      24,
+      18
+     ],
+     "loot_table": "hardware",
+     "respawn_days": 4
+    },
+    {
+     "type": "container",
+     "id": "mkt_pawn",
+     "kind": "safe",
+     "pos": [
+      -16,
+      18
+     ],
+     "loot_table": "gunsafe",
+     "respawn_days": 0
+    },
+    {
+     "type": "container",
+     "id": "mkt_car1",
+     "kind": "car",
+     "pos": [
+      -30,
+      4
+     ],
+     "loot_table": "car",
+     "respawn_days": 6
+    },
+    {
+     "type": "container",
+     "id": "mkt_car2",
+     "kind": "car",
+     "pos": [
+      6,
+      6
+     ],
+     "loot_table": "car",
+     "respawn_days": 6
+    },
+    {
+     "type": "note",
+     "pos": [
+      -24,
+      -6
+     ],
+     "text": "Chalk on the bank's steps:\n\n'MILL ST IS LOST. THEY NEST IN THE BAKERY AND THE BANDSTAND. WREN - STAY ON THE ROOF.'"
+    }
+   ],
+   "props": [
+    {
+     "type": "road",
+     "from": [
+      -60,
+      0
+     ],
+     "to": [
+      60,
+      0
+     ],
+     "width": 9
+    },
+    {
+     "type": "road",
+     "from": [
+      0,
+      -60
+     ],
+     "to": [
+      0,
+      60
+     ],
+     "width": 7
+    },
+    {
+     "type": "plaza",
+     "pos": [
+      0,
+      0
+     ],
+     "size": [
+      22,
+      22
+     ]
+    },
+    {
+     "type": "shop",
+     "pos": [
+      -16,
+      -18
+     ],
+     "rot": 0,
+     "size": [
+      14,
+      9
+     ],
+     "height": 6,
+     "wall": "#6a5040",
+     "roof": "#2a2420",
+     "label": "GENERAL STORE"
+    },
+    {
+     "type": "shop",
+     "pos": [
+      16,
+      -18
+     ],
+     "rot": 0,
+     "size": [
+      12,
+      9
+     ],
+     "height": 6,
+     "wall": "#7a7468",
+     "roof": "#2a3030",
+     "label": "HOLLOWAY'S PHARMACY"
+    },
+    {
+     "type": "shop",
+     "pos": [
+      20,
+      20
+     ],
+     "rot": 180,
+     "size": [
+      16,
+      10
+     ],
+     "height": 7,
+     "wall": "#5a3a2a",
+     "roof": "#2a2422",
+     "label": "ASHBY HARDWARE"
+    },
+    {
+     "type": "shop",
+     "pos": [
+      -16,
+      20
+     ],
+     "rot": 180,
+     "size": [
+      12,
+      9
+     ],
+     "height": 6,
+     "wall": "#4a4a52",
+     "roof": "#22222a",
+     "label": "PAWN & LOAN"
+    },
+    {
+     "type": "shop",
+     "pos": [
+      2,
+      -30
+     ],
+     "rot": 0,
+     "size": [
+      12,
+      10
+     ],
+     "height": 6,
+     "wall": "#7a5a3a",
+     "roof": "#3a2a1a",
+     "label": "MILL ST BAKERY",
+     "ruined": true
+    },
+    {
+     "type": "shop",
+     "pos": [
+      -36,
+      -18
+     ],
+     "rot": 0,
+     "size": [
+      12,
+      10
+     ],
+     "height": 8,
+     "wall": "#7a7a70",
+     "roof": "#3a3a3a",
+     "label": "FIRST WRENFIELD BANK"
+    },
+    {
+     "type": "house",
+     "pos": [
+      -36,
+      20
+     ],
+     "rot": 180,
+     "size": [
+      10,
+      9
+     ],
+     "height": 6,
+     "wall": "#5a4a4a",
+     "roof": "#2a1a1a",
+     "boarded": true
+    },
+    {
+     "type": "house",
+     "pos": [
+      38,
+      20
+     ],
+     "rot": 180,
+     "size": [
+      10,
+      9
+     ],
+     "height": 6,
+     "wall": "#4a5a4a",
+     "roof": "#1a2a1a",
+     "ruined": true
+    },
+    {
+     "type": "house",
+     "pos": [
+      38,
+      -20
+     ],
+     "rot": 0,
+     "size": [
+      10,
+      9
+     ],
+     "height": 6,
+     "wall": "#6a5a4a",
+     "roof": "#2a1a1a"
+    },
+    {
+     "type": "bandstand",
+     "pos": [
+      0,
+      0
+     ]
+    },
+    {
+     "type": "car",
+     "pos": [
+      -30,
+      4
+     ],
+     "rot": 85
+    },
+    {
+     "type": "car",
+     "pos": [
+      6,
+      6
+     ],
+     "rot": 30,
+     "wrecked": true
+    },
+    {
+     "type": "car",
+     "pos": [
+      -8,
+      -3
+     ],
+     "rot": 100,
+     "wrecked": true
+    },
+    {
+     "type": "car",
+     "pos": [
+      30,
+      -2
+     ],
+     "rot": 260
+    },
+    {
+     "type": "barricade",
+     "pos": [
+      46,
+      0
+     ],
+     "rot": 90
+    },
+    {
+     "type": "barricade",
+     "pos": [
+      0,
+      46
+     ],
+     "rot": 0
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      -12,
+      -6
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      12,
+      -6
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      -12,
+      6
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      12,
+      6
+     ]
+    },
+    {
+     "type": "bodies",
+     "pos": [
+      -4,
+      10
+     ],
+     "count": 8
+    },
+    {
+     "type": "bodies",
+     "pos": [
+      26,
+      -8
+     ],
+     "count": 5
+    },
+    {
+     "type": "fire_barrel",
+     "pos": [
+      -44,
+      6
+     ]
+    },
+    {
+     "type": "sign",
+     "pos": [
+      -46,
+      -6
+     ],
+     "text": "MILL STREET\nEst. 1871"
+    }
+   ],
+   "scatter": [
+    {
+     "type": "tree",
+     "count": 30,
+     "min_r": 52,
+     "max_r": 85
+    },
+    {
+     "type": "debris",
+     "count": 90,
+     "min_r": 0,
+     "max_r": 50
+    },
+    {
+     "type": "bush",
+     "count": 25,
+     "min_r": 30,
+     "max_r": 80,
+     "avoid_road": true
+    },
+    {
+     "type": "grass",
+     "count": 1,
+     "density": 0.35
+    }
+   ],
+   "spawns": [
+    {
+     "enemy": "walker",
+     "count": 16,
+     "pos": [
+      0,
+      0
+     ],
+     "radius": 40
+    },
+    {
+     "enemy": "runner",
+     "count": 4,
+     "pos": [
+      10,
+      -10
+     ],
+     "radius": 20
+    },
+    {
+     "enemy": "bloater",
+     "count": 3,
+     "pos": [
+      0,
+      -24
+     ],
+     "radius": 10
+    },
+    {
+     "enemy": "brute",
+     "count": 1,
+     "pos": [
+      30,
+      -4
+     ],
+     "radius": 4
+    }
+   ],
+   "night_spawns": {
+    "interval": 7,
+    "max_alive": 34,
+    "types": {
+     "walker": 5,
+     "runner": 4,
+     "bloater": 1,
+     "brute": 0.3
+    }
+   }
+  }
+ ]
 }

@@ -389,7 +389,9 @@ func _update_music(force: bool) -> void:
 	if area_def.is_empty():
 		return
 	var track: String = area_def.get("music", "town")
-	if GameState.is_night() and (raid_active or area_def.get("kind") != "homestead"):
+	if raid_active:
+		track = "raid"
+	elif GameState.is_night() and area_def.get("kind") != "homestead":
 		track = area_def.get("night_music", "night")
 	elif GameState.is_night():
 		track = "night"

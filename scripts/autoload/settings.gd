@@ -63,13 +63,13 @@ var data := {
 	"fov": 34.0,
 	# audio
 	"vol_master": 0.9,
-	"vol_music": 0.75,
+	"vol_music": 0.35,
 	"vol_sfx": 0.9,
-	"vol_ui": 0.7,
+	"vol_ui": 0.5,
 	"vol_voice": 1.0,
 	"narration": true,           # read story, notes and menu text aloud
 	"narrate_menus": true,       # also read descriptions when a menu item is focused
-	"voice_fallback": true,      # use the system voice for lines with no recording
+	"voice_fallback": false,     # use the system voice for lines with no recording
 	# controls
 	"vibration": true,
 	"aim_assist": true,
@@ -81,7 +81,7 @@ var data := {
 	"photo_textures": true,
 	"subtitles": true,
 	"player_name": "",
-	"settings_version": 2,
+	"settings_version": 3,
 }
 
 var using_pad := false
@@ -140,7 +140,12 @@ func load_settings() -> void:
 		if old_version < 2:
 			# v2 (couch overhaul): hints off, closer default camera handled in game
 			data["show_hints"] = false
-		data["settings_version"] = 2
+		if old_version < 3:
+			# v3 (audio pass): much quieter music, no robotic system voice
+			data["vol_music"] = minf(float(data["vol_music"]), 0.35)
+			data["vol_ui"] = minf(float(data["vol_ui"]), 0.5)
+			data["voice_fallback"] = false
+		data["settings_version"] = 3
 	_apply_audio()
 
 

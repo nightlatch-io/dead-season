@@ -188,7 +188,13 @@ func _on_done() -> void:
 	current = ""
 	line_finished.emit()
 	_hold_t = 0.8
-	_next()
+	if queue.is_empty():
+		_next()
+	else:
+		# a short breath between lines, like a person reading aloud
+		get_tree().create_timer(0.55, true).timeout.connect(func():
+			if current == "":
+				_next())
 
 
 func _duck(on: bool) -> void:

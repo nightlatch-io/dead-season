@@ -60,8 +60,8 @@ func new_game(start_survivor: String) -> void:
 	var cal := Content.calendar()
 	day = 1
 	minute = float(cal["start_hour"]) * 60.0
-	stash = {"canned_beans": 6, "bottled_water": 8, "wood": 18, "rope": 4, "nails": 6, "firewood": 10, "bandage": 3, "seeds": 2, "pistol_ammo": 12}
-	fresh = [{"item": "apple", "count": 4, "expires": 6}]
+	stash = {"canned_beans": 6, "bottled_water": 8, "wood": 18, "cloth": 4, "scrap": 6, "firewood": 10, "bandage": 3, "seeds": 2, "pistol_ammo": 12}
+	fresh = [{"item": "fresh_produce", "count": 4, "expires": 6}]
 	buildings.clear()
 	for b in Content.list("buildings"):
 		var lvl := int(b.get("start_level", 0))
@@ -803,7 +803,7 @@ func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionar
 	var preserve := int(bonus("preserve_per_day"))
 	if preserve > 0:
 		var converted := 0
-		for src in ["raw_meat", "fresh_produce", "apple"]:
+		for src in ["raw_meat", "fresh_produce"]:
 			while converted < preserve and stash_count(src) > 0:
 				remove_from_stash(src, 1)
 				add_to_stash("jerky" if src == "raw_meat" else "preserved_jar", 1)
@@ -1132,13 +1132,30 @@ func _players_to_json() -> Dictionary:
 	return d
 
 
+## Resources folded together in v0.2 (fewer types to track); old saves are remapped.
+const MERGED_ITEMS := {"nails": "scrap", "rope": "cloth", "canned_peaches": "canned_beans",
+	"apple": "fresh_produce", "coffee": "bottled_water", "salt": ""}
+
+
+static func remap_items(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		var k2: String = MERGED_ITEMS.get(k, k)
+		if k2 != "":
+			out[k2] = int(out.get(k2, 0)) + int(d[k])
+	return out
+
+
 func from_dict(d: Dictionary, as_client := false) -> void:
 	day = int(d.get("day", 1))
 	if not as_client:
 		minute = float(d.get("minute", 480))
 	weather = str(d.get("weather", "clear"))
-	stash = _intify(d.get("stash", {}))
+	stash = remap_items(_intify(d.get("stash", {})))
 	fresh = d.get("fresh", [])
+	for b in fresh:
+		b["item"] = MERGED_ITEMS.get(b.get("item", ""), b.get("item", ""))
+	fresh = fresh.filter(func(b): return b["item"] != "")
 	for b in fresh:
 		b["count"] = int(b["count"])
 		b["expires"] = int(b["expires"])
@@ -1159,7 +1176,7 @@ func from_dict(d: Dictionary, as_client := false) -> void:
 			incoming[mine] = roster[mine]
 	roster = incoming
 	for id in roster.keys():
-		roster[id]["pack"] = _intify(roster[id].get("pack", {}))
+		roster[id]["pack"] = remap_items(_intify(roster[id].get("pack", {})))
 		roster[id]["equipped"] = int(roster[id].get("equipped", 0))
 	quests = d.get("quests", {})
 	areas = d.get("areas", {})

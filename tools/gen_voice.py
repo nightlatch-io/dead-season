@@ -8,7 +8,7 @@ assets/voice/<key>.ogg where key = first 16 hex digits of md5(cleaned text),
 matching Narrator.key_for() in scripts/autoload/narrator.gd.
 
 Usage:  python3 -I tools/gen_voice.py [--voice norman] [--force] [--list]
-Needs tools/.venv (piper-tts) and tools/voices/<voice>.onnx, plus ffmpeg.
+Needs tools/.venv (kokoro-onnx, soundfile) and tools/voices/kokoro/ model files, plus ffmpeg.
 Existing files are kept unless --force. Stale recordings are removed.
 """
 import glob
@@ -23,7 +23,6 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "voice")
-PIPER = os.path.join(ROOT, "tools", ".venv", "bin", "piper")
 FFMPEG = shutil.which("ffmpeg") or "/usr/lib/jellyfin-ffmpeg/ffmpeg"
 
 DATA_KEYS = {"desc", "text", "bio", "title", "narration", "intro", "line"}
@@ -115,11 +114,10 @@ def code_lines():
 
 
 def main():
-    voice = "norman"
+    voice = "am_michael"
     if "--voice" in sys.argv:
         voice = sys.argv[sys.argv.index("--voice") + 1]
     force = "--force" in sys.argv
-    model = os.path.join(ROOT, "tools", "voices", f"en_US-{voice}-medium.onnx")
     lines = {}
     for t in data_lines() + code_lines():
         c = clean(t)
@@ -133,18 +131,23 @@ def main():
         return
     os.makedirs(OUT, exist_ok=True)
     made = 0
+    todo = [(k, t) for k, t in lines.items() if force or not os.path.exists(os.path.join(OUT, k + ".ogg"))]
     with tempfile.TemporaryDirectory() as tmp:
-        for k, text in lines.items():
+        if todo:
+            # Kokoro TTS: a generated voice, far more natural than the old Piper one
+            jobs = [[t, os.path.join(tmp, k + ".wav")] for k, t in todo]
+            subprocess.run([os.path.join(ROOT, "tools", ".venv", "bin", "python"), "-I",
+                            os.path.join(ROOT, "tools", "kokoro_batch.py"), voice, "0.94"],
+                           input=json.dumps(jobs).encode("utf-8"), check=True, stdout=subprocess.DEVNULL)
+        for k, text in todo:
             dst = os.path.join(OUT, k + ".ogg")
-            if os.path.exists(dst) and not force:
-                continue
             wav = os.path.join(tmp, k + ".wav")
-            subprocess.run([PIPER, "-m", model, "-f", wav, "--length-scale", "1.08", "--sentence-silence", "0.25"],
-                           input=text.encode("utf-8"), check=True, capture_output=True)
-            # gentle warmth: low shelf, light compression, short tail of room
+            if not os.path.exists(wav):
+                continue
+            # light warmth and even loudness; no artificial echo
             subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", wav, "-af",
-                            "highpass=f=70,lowshelf=g=2:f=180,acompressor=threshold=-18dB:ratio=2.5,aecho=0.8:0.5:28:0.12,"
-                            "adelay=120:all=1,apad=pad_dur=0.25,loudnorm=I=-17:TP=-2",
+                            "highpass=f=60,lowshelf=g=1.5:f=160,acompressor=threshold=-20dB:ratio=2,"
+                            "adelay=80:all=1,apad=pad_dur=0.3,loudnorm=I=-18:TP=-2",
                             "-ar", "44100", "-c:a", "libvorbis", "-q:a", "5", dst], check=True)
             made += 1
             print("rec", k, text[:70])

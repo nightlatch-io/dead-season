@@ -1,8 +1,9 @@
 extends Node
-## Music (cross-fading, looping) and one-shot sound effects. Tracks are
-## looked up by short name ("title", "homestead", "town", "night") in
-## res://assets/audio/music_<name>.wav, or overridden by a mod that ships
-## user://mods/<mod>/audio/music_<name>.(ogg|wav).
+## Music (cross-fading) and one-shot sound effects. A mood ("title",
+## "homestead", "town", "night", "raid") can have several tracks:
+## res://assets/music/music_<mood>.ogg, music_<mood>_2.ogg, ... One plays, then
+## a stretch of silence, then another from the same mood. A mod can override
+## any of them with user://mods/<mod>/audio/<same name>.(ogg|wav).
 
 var _players: Array[AudioStreamPlayer] = []
 var _active := 0
@@ -24,7 +25,7 @@ func _ready() -> void:
 	if AudioServer.get_bus_effect_count(sfx_i) == 0:
 		var rv := AudioEffectReverb.new()
 		rv.room_size = 0.5
-		rv.wet = 0.12
+		rv.wet = 0.07
 		rv.dry = 1.0
 		AudioServer.add_bus_effect(sfx_i, rv)
 	for i in 2:
@@ -33,6 +34,7 @@ func _ready() -> void:
 		p.volume_db = -80
 		add_child(p)
 		_players.append(p)
+		p.finished.connect(_on_track_end.bind(p))
 	for i in 12:
 		var s := AudioStreamPlayer.new()
 		s.bus = "SFX"
@@ -56,24 +58,52 @@ func _load_stream(name: String) -> AudioStream:
 				if FileAccess.file_exists(p):
 					stream = AudioStreamOggVorbis.load_from_file(p) if ext == "ogg" else AudioStreamWAV.load_from_file(p)
 	if stream == null:
-		var base := "res://assets/audio/%s.wav" % name
-		if ResourceLoader.exists(base):
-			stream = load(base)
+		for base in ["res://assets/music/%s.ogg" % name, "res://assets/audio/%s.ogg" % name, "res://assets/audio/%s.wav" % name]:
+			if ResourceLoader.exists(base):
+				stream = load(base)
+				break
+	# music tracks play once; _on_track_end picks the next one after a pause
 	if stream is AudioStreamWAV and name.begins_with("music_"):
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_begin = 0
-		stream.loop_end = int(stream.get_length() * stream.mix_rate)
+		stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	elif stream is AudioStreamOggVorbis and name.begins_with("music_"):
-		stream.loop = true
+		stream.loop = false
 	_cache[name] = stream
 	return stream
+
+
+var _last_variant := {}
+var _gap_timer: SceneTreeTimer
+
+
+func _variants(track: String) -> Array:
+	var out := []
+	for i in range(1, 7):
+		var n := "music_" + track + ("" if i == 1 else "_%d" % i)
+		if _load_stream(n) != null:
+			out.append(n)
+	return out
+
+
+func _pick(track: String) -> AudioStream:
+	var v := _variants(track)
+	if v.is_empty():
+		return null
+	var choice: String = v[randi() % v.size()]
+	if v.size() > 1:
+		while choice == _last_variant.get(track, ""):
+			choice = v[randi() % v.size()]
+	_last_variant[track] = choice
+	return _load_stream(choice)
 
 
 func play_music(track: String, fade := 2.5) -> void:
 	if track == current:
 		return
 	current = track
-	var stream := _load_stream("music_" + track) if track != "" else null
+	_crossfade(_pick(track) if track != "" else null, fade)
+
+
+func _crossfade(stream: AudioStream, fade: float) -> void:
 	var old := _players[_active]
 	_active = 1 - _active
 	var nxt := _players[_active]
@@ -87,12 +117,41 @@ func play_music(track: String, fade := 2.5) -> void:
 	tw.chain().tween_callback(func(): if old.volume_db <= -79: old.stop())
 
 
+func _on_track_end(p: AudioStreamPlayer) -> void:
+	if p != _players[_active] or current == "":
+		return
+	# a quiet stretch between pieces keeps the score from wearing thin
+	var track := current
+	var wait := 4.0 if track == "raid" else randf_range(12.0, 28.0)
+	_gap_timer = get_tree().create_timer(wait, true)
+	_gap_timer.timeout.connect(func():
+		if current == track and not _players[_active].playing:
+			_crossfade(_pick(track), 4.0))
+
+
 func stop_music(fade := 2.0) -> void:
 	play_music("", fade)
 
 
+var _variant_count := {}
+
+
+## name, name_2, name_3 ... are recordings of the same sound: pick one at random
+func _variant(name: String) -> String:
+	if not _variant_count.has(name):
+		var n := 1
+		while n < 8 and _load_stream("%s_%d" % [name, n + 1]) != null:
+			n += 1
+		_variant_count[name] = n
+	var c: int = _variant_count[name]
+	if c <= 1:
+		return name
+	var i := randi() % c
+	return name if i == 0 else "%s_%d" % [name, i + 1]
+
+
 func sfx(name: String, volume_db := 0.0, pitch_jitter := 0.06) -> void:
-	var stream := _load_stream(name)
+	var stream := _load_stream(_variant(name))
 	if stream == null:
 		return
 	for p in _sfx_pool:
@@ -126,7 +185,7 @@ func ui(name: String) -> void:
 
 ## Positional sound in the 3D world.
 func sfx_at(name: String, pos: Vector3, volume_db := 0.0, parent: Node = null) -> void:
-	var stream := _load_stream(name)
+	var stream := _load_stream(_variant(name))
 	if stream == null:
 		return
 	var host: Node = parent if parent else get_tree().current_scene

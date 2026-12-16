@@ -261,7 +261,7 @@ func _physics_process(delta: float) -> void:
 		step_t -= delta * moving
 		if step_t <= 0.0:
 			step_t = 1.6
-			Audio.sfx("step", -14 if not sprinting else -8, 0.2)
+			Audio.sfx("step", -6 if not sprinting else -3, 0.12)
 			game.make_noise(global_position, 5.0 if sprinting else 2.0)
 	rig.animate(delta, moving / BASE_SPEED)
 	# --- needs
