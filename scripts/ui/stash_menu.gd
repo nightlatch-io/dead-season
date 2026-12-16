@@ -58,7 +58,6 @@ func _fill(keep := false) -> void:
 
 func _row(box: VBoxContainer, it: String, n: int, side: String) -> void:
 	var b := UIKit.item_button(it, "%s  ×%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 500)
-	UIKit.speak_on_focus(b, Content.item(it).get("desc", ""))
 	b.focus_entered.connect(func():
 		focused = it
 		focused_side = side)

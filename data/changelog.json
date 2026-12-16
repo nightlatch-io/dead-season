@@ -1,0 +1,7 @@
+[
+ {"version": "0.2.0", "build": 2, "notes": [
+  "The game now updates itself from GitHub: small patches download in the background and apply on the next launch",
+  "New music, balanced audio, drawn UI frames and icons, greener and more varied terrain",
+  "Fewer, simpler resource types"
+ ]}
+]

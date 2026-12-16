@@ -13,7 +13,7 @@ signal line_started(text: String)
 signal line_finished
 
 const VOICE_DIR := "res://assets/voice/"
-const MAX_QUEUE := 4
+const MAX_QUEUE := 2
 
 var queue: Array[String] = []
 var current := ""

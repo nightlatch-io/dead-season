@@ -6,6 +6,9 @@
 #   tools/publish.sh            # next version (0.2.3 -> 0.2.4), small patch if possible
 #   tools/publish.sh 0.3.0      # choose the version number
 #   tools/publish.sh --full     # force a full build (new executable for everyone)
+#   tools/publish.sh -m "Fixed the crew picker" -m "Loot bags look like bags"
+#                               # what's new (shown in the game); without -m the
+#                               # commit messages since the last release are used
 #
 # What it does:
 #   1. runs the smoke test; stops if anything fails
@@ -28,11 +31,14 @@ GODOT=${GODOT:-godot}
 
 FORCE_FULL=0
 NEWV=""
-for a in "$@"; do
-	case "$a" in
+NOTES_FILE=$(mktemp)
+while [ $# -gt 0 ]; do
+	case "$1" in
 		--full) FORCE_FULL=1 ;;
-		*) NEWV="$a" ;;
+		-m) shift; echo "$1" >> "$NOTES_FILE" ;;
+		*) NEWV="$1" ;;
 	esac
+	shift
 done
 
 [ -z "$(git status --porcelain)" ] || { echo "Commit or stash your changes first."; git status --short | head; exit 1; }
@@ -67,11 +73,25 @@ else
 	fi
 fi
 
-python3 - "$NEWV" "$NEWB" <<'EOF'
+if [ ! -s "$NOTES_FILE" ]; then
+	LAST=$(git describe --tags --abbrev=0 2>/dev/null || true)
+	git log --format=%s ${LAST:+$LAST..HEAD} | grep -v '^Release v' | head -8 > "$NOTES_FILE" || true
+fi
+python3 - "$NEWV" "$NEWB" "$NOTES_FILE" <<'EOF'
 import json, sys
-json.dump({"version": sys.argv[1], "build": int(sys.argv[2])}, open("version.json", "w"))
+v, b, nf = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+json.dump({"version": v, "build": b}, open("version.json", "w"))
+notes = [l.strip() for l in open(nf) if l.strip()] or ["Fixes and improvements"]
+try:
+    log = json.load(open("data/changelog.json"))
+except Exception:
+    log = []
+log = [e for e in log if e.get("build") != b]
+log.insert(0, {"version": v, "build": b, "notes": notes})
+json.dump(log, open("data/changelog.json", "w"), indent=1)
 EOF
-git add version.json
+rm -f "$NOTES_FILE"
+git add version.json data/changelog.json
 git commit -qm "Release $TAG"
 git tag "$TAG"
 git push -q live HEAD --tags
@@ -141,7 +161,8 @@ import json, sys
 a = sys.argv
 base = json.load(open(a[1]))
 url = "https://github.com/nightlatch-io/dead-season/releases/download/%s/" % a[5]
-m = {"version": a[3], "build": int(a[4]), "tag": a[5], "base_build": base["build"], "full": base["full"], "patches": {}}
+m = {"version": a[3], "build": int(a[4]), "tag": a[5], "base_build": base["build"], "full": base["full"], "patches": {},
+     "history": json.load(open("data/changelog.json"))[:10]}
 if a[6] == "patch":
     m["patches"] = {"linux": {"url": url + "patch-linux.pck", "sha256": a[7], "size": int(a[8])},
                     "windows": {"url": url + "patch-windows.pck", "sha256": a[9], "size": int(a[10])}}

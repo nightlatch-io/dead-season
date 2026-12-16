@@ -27,6 +27,10 @@ func build() -> void:
 		queue_free()
 		g.show_menu(JournalMenu.new())))
 	body.add_child(UIKit.button("Options", func(): add_child(OptionsPanel.new())))
+	if game and is_instance_valid(game.tutorial) and game.tutorial.is_inside_tree():
+		body.add_child(UIKit.button("Skip Tutorial", func():
+			game.tutorial.finish()
+			close()))
 	if Net.is_host() and not Net.is_online():
 		body.add_child(UIKit.button("Open Game to Co-op", _open_coop))
 	elif Net.is_online():

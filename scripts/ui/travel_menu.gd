@@ -2,7 +2,7 @@ class_name TravelMenu
 extends GameMenu
 ## Choose a district of Wrenfield to scavenge, and who comes along.
 
-var crew_box: VBoxContainer
+var crew_box: HBoxContainer
 
 
 func min_size() -> Vector2:
@@ -14,7 +14,6 @@ func build() -> void:
 	var s := GameState.season()
 	var dusk := float(s.get("dusk", 19)) * 60.0
 	body.add_child(UIKit.label("Now %s  ·  dark at %02d:%02d" % [GameState.clock_text(), int(dusk / 60), int(dusk) % 60], 22, UIKit.MUTED))
-	Narrator.say(Narrator.line("The road costs time both ways. Be home before dark."), true)
 	for a in GameState.districts():
 		var unlocked := GameState.district_unlocked(a)
 		var st := GameState.area_state(a["id"])
@@ -38,35 +37,88 @@ func build() -> void:
 			UIKit.speak_on_focus(b, Narrator.line("Explore further before you can find this district."))
 		body.add_child(b)
 	body.add_child(HSeparator.new())
-	body.add_child(UIKit.label("Who comes along (up to 2)", 22, UIKit.GOLD))
-	crew_box = VBoxContainer.new()
+	var head := HBoxContainer.new()
+	var who := UIKit.label("Who comes along", 24, UIKit.GOLD)
+	who.autowrap_mode = TextServer.AUTOWRAP_OFF
+	head.add_child(who)
+	crew_note = UIKit.label("", 20, UIKit.MUTED)
+	crew_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crew_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	crew_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	head.add_child(crew_note)
+	body.add_child(head)
+	crew_box = HBoxContainer.new()
+	crew_box.add_theme_constant_override("separation", 12)
 	body.add_child(crew_box)
 	_crew()
 	body.add_child(UIKit.button("Stay home", close))
 
 
+const MAX_CREW := 2
+var crew_note: Label
+var _cards := {}
+
+
+## One card per survivor at home. Pressing a card adds or removes them; the
+## cards update in place, so you can pick several without leaving the screen.
 func _crew() -> void:
-	UIKit.clear(crew_box)
-	var n := 0
+	_cards.clear()
 	for sid in GameState.living_survivors():
 		if GameState.survivor_controlled_by(sid) != 0:
 			continue
-		var r: Dictionary = GameState.roster[sid]
-		var on: bool = r.get("job") == "expedition"
-		if on:
-			n += 1
 		var sd := Content.get_entry("survivors", sid)
-		var toggle := func():
-			var count := GameState.roster.values().filter(func(x): return x.get("job") == "expedition").size()
-			if on:
-				GameState.req("assign_job", [sid, "idle"])
-			elif count < 2:
-				GameState.req("assign_job", [sid, "expedition"])
-			_crew()
-			UIKit.focus_first(crew_box)
-		var b := UIKit.button("%s  %s" % ["✔" if on else "  ", sd.get("name", sid)], toggle, 600)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(176, 210)
+		b.icon = Portraits.get_tex(sid, sd)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.add_theme_constant_override("icon_max_width", 120)
+		b.add_theme_font_size_override("font_size", 19)
+		b.focus_mode = Control.FOCUS_ALL
+		b.toggled.connect(func(on: bool): _set_coming(sid, on))
 		crew_box.add_child(b)
+		_cards[sid] = b
+	if _cards.is_empty():
+		crew_box.add_child(UIKit.label("Nobody else is at home.", 20, UIKit.MUTED))
+	_refresh_crew()
+
+
+func _coming() -> Array:
+	return GameState.roster.keys().filter(func(k): return GameState.roster[k].get("job") == "expedition")
+
+
+func _set_coming(sid: String, on: bool) -> void:
+	var was: bool = GameState.roster[sid].get("job") == "expedition"
+	if on == was:
+		return
+	if on and _coming().size() >= MAX_CREW:
+		Audio.ui("ui_back")
+		crew_note.text = "Only %d can come. Press someone to leave them home." % MAX_CREW
+		_refresh_crew(false)
+		return
+	Audio.ui("ui_accept")
+	GameState.req("assign_job", [sid, "expedition" if on else "idle"])
+	# a co-op guest waits for the host to confirm; show the choice right away
+	if not Net.is_host():
+		GameState.roster[sid]["job"] = "expedition" if on else "idle"
+	_refresh_crew()
+
+
+func _refresh_crew(update_note := true) -> void:
+	var coming := _coming()
+	for sid in _cards:
+		var b: Button = _cards[sid]
+		var r: Dictionary = GameState.roster[sid]
+		var sd := Content.get_entry("survivors", sid)
+		var on: bool = sid in coming
+		b.set_pressed_no_signal(on)
+		var hp := int(round(100.0 * float(r.get("hp", 100)) / float(sd.get("health", 100))))
+		b.text = "%s\n%s\n%s" % [str(sd.get("name", sid)).split(" ")[0], "Health %d%%" % hp, "COMING" if on else "stays home"]
+		b.modulate = Color.WHITE if on else Color(0.78, 0.78, 0.78)
+	if update_note:
+		crew_note.text = "%d of %d chosen" % [coming.size(), MAX_CREW]
 
 
 func _go(id: String) -> void:

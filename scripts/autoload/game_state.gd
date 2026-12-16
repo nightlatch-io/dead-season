@@ -271,7 +271,6 @@ func _on_hour(h: int) -> void:
 				b["progress"] = 0.0
 				var name: String = building_level_def(id, b["level"]).get("name", id)
 				notify.emit("Construction complete: %s" % name, "build")
-				Narrator.say_tpl("The %s is finished.", name, "buildings")
 				Net.broadcast_event("build_done", {"id": id})
 				if id == "palisade":
 					wall_hp = max_wall_hp()
@@ -708,7 +707,6 @@ func destroy_nest(area_id: String, nest_id: String) -> void:
 		return
 	st["nests"].append(nest_id)
 	notify.emit("The nest burns.", "rescue")
-	Narrator.say("The nest burns.")
 	var area := Content.get_entry("areas", area_id)
 	var total := 0
 	for it in area.get("interactables", []):
@@ -718,7 +716,6 @@ func destroy_nest(area_id: String, nest_id: String) -> void:
 		st["reclaimed"] = true
 		notify.emit("%s has been reclaimed! It will now supply the homestead each dawn." % area.get("name", area_id), "victory")
 		Narrator.say_tpl("%s has been reclaimed.", area.get("name", area_id), "areas")
-		Narrator.say("It will send us supplies every morning.")
 		Net.broadcast_event("reclaimed", {"area": area_id})
 		event("reclaim", {"area": area_id})
 	mark_dirty()
@@ -966,7 +963,7 @@ func start_quest(id: String, silent := false) -> void:
 	quests[id] = {"state": "active", "progress": prog}
 	if not silent:
 		notify.emit("New task: %s" % q.get("title", id), "quest")
-		if q.has("desc"):
+		if q.has("desc") and q.get("main", false):
 			Narrator.say(q["desc"])
 	quest_updated.emit(id, q.get("title", id))
 	_check_stash_quests()
@@ -1084,7 +1081,6 @@ func _try_complete(id: String) -> void:
 			return
 	quests[id]["state"] = "done"
 	notify.emit("Task complete: %s" % q.get("title", id), "quest")
-	Narrator.say_tpl("Task complete. %s.", q.get("title", id), "quests")
 	Net.broadcast_event("quest_done", {"id": id})
 	var rw: Dictionary = q.get("rewards", {})
 	for it in rw.get("items", {}).keys():

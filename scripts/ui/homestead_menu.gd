@@ -202,7 +202,6 @@ func _workshop(box: VBoxContainer) -> void:
 		var b := UIKit.item_button(id, "Make %d %s%s" % [gives, Content.item_name(id), "" if tier >= req_tier else "  (better workshop)"],
 			func(): GameState.req("craft", [id]), 460)
 		b.disabled = tier < req_tier or not GameState.can_afford(needs)
-		UIKit.speak_on_focus(b, Content.item(id).get("desc", ""))
 		row.add_child(b)
 		row.add_child(UIKit.cost_row(needs, 34))
 		box.add_child(row)

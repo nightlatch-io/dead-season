@@ -99,7 +99,7 @@ func _list_json(root: String) -> PackedStringArray:
 	files.sort()
 	for f in files:
 		# exported builds may expose files with .remap; we ship JSON raw so ignore others
-		if f.ends_with(".json"):
+		if f.ends_with(".json") and f != "changelog.json":  # release notes, read by the update panel
 			out.append(root.path_join(f))
 	var dirs := d.get_directories()
 	dirs.sort()

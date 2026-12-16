@@ -130,6 +130,7 @@ func _build_ui() -> void:
 	menu.add_child(UIKit.button("Join Co-op Game", func(): _sub(LobbyPanel.new()), 380))
 	menu.add_child(UIKit.button("Options", func(): _sub(OptionsPanel.new()), 380))
 	menu.add_child(UIKit.button("Mods & Developer Tools", func(): _sub(ModsPanel.new()), 380))
+	menu.add_child(UIKit.button("Check for Updates", func(): _sub(load("res://scripts/ui/update_panel.gd").new()), 380))
 	menu.add_child(UIKit.button("Credits", func(): _sub(CreditsPanel.new()), 380))
 	menu.add_child(UIKit.button("Quit", func(): get_tree().quit(), 380))
 	var ver := UIKit.label("v%s  ·  Godot %s  ·  %d mod(s) loaded%s" % [SaveSystem.GAME_VERSION, Engine.get_version_info()["string"], Content.loaded_mods.size(),
@@ -143,5 +144,21 @@ func _build_ui() -> void:
 
 
 func _sub(panel: Control) -> void:
+	# the main menu behind a panel must not take controller or mouse input
+	_menu_enabled(false)
 	sub_layer.add_child(panel)
-	panel.tree_exited.connect(func(): if is_inside_tree(): UIKit.focus_first(menu))
+	panel.tree_exited.connect(func():
+		if is_inside_tree():
+			_menu_enabled(true)
+			UIKit.focus_first(menu))
+
+
+func _menu_enabled(on: bool) -> void:
+	for b in menu.get_children():
+		if b is Control:
+			b.focus_mode = Control.FOCUS_ALL if on else Control.FOCUS_NONE
+			b.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	if not on:
+		var f := get_viewport().gui_get_focus_owner()
+		if f and menu.is_ancestor_of(f):
+			f.release_focus()

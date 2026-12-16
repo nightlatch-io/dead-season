@@ -68,7 +68,7 @@ var data := {
 	"vol_ui": 0.5,
 	"vol_voice": 1.0,
 	"narration": true,           # read story, notes and menu text aloud
-	"narrate_menus": true,       # also read descriptions when a menu item is focused
+	"narrate_menus": false,      # also read descriptions when a menu item is focused
 	"voice_fallback": false,     # use the system voice for lines with no recording
 	# controls
 	"vibration": true,
@@ -81,7 +81,7 @@ var data := {
 	"photo_textures": true,
 	"subtitles": true,
 	"player_name": "",
-	"settings_version": 3,
+	"settings_version": 4,
 }
 
 var using_pad := false
@@ -148,7 +148,10 @@ func load_settings() -> void:
 			# richer colour, lighter ink lines
 			data["post_saturation"] = maxf(float(data.get("post_saturation", 1.0)), 1.0)
 			data["ink"] = minf(float(data.get("ink", 0.4)), 0.4)
-		data["settings_version"] = 3
+		if old_version < 4:
+			# v4: far less talking; menus are not read out unless asked for
+			data["narrate_menus"] = false
+		data["settings_version"] = 4
 	_apply_audio()
 
 

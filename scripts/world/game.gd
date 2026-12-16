@@ -80,8 +80,8 @@ func _ready() -> void:
 	GameState.dawn.connect(_on_dawn)
 	GameState.dusk_warning.connect(_on_dusk_warning)
 	GameState.buildings_changed.connect(_on_buildings_changed)
-	GameState.victory.connect(func(): hud.banner("WRENFIELD STANDS", "Every district has been reclaimed. The town is ours again.", 10.0))
-	GameState.season_changed.connect(func(s): hud.banner(s.get("name", "").to_upper(), s.get("desc", ""), 6.0))
+	GameState.victory.connect(func(): hud.banner("WRENFIELD STANDS", "Every district has been reclaimed. The town is ours again.", 10.0, true))
+	GameState.season_changed.connect(func(s): hud.banner(s.get("name", "").to_upper(), s.get("desc", ""), 6.0, true))
 
 
 func _apply_settings() -> void:
@@ -115,11 +115,28 @@ func start_host() -> void:
 		arrive = Vector2(float(pl["pos"][0]), float(pl["pos"][1]))
 	load_area(GameState.current_area, arrive)
 	SaveSystem.pending_load = {}
-	if GameState.day == 1 and GameState.hour() < 9.0 and not pl.has("pos"):
+	if GameState.day == 1 and GameState.hour() < 9.0 and not pl.has("pos") and not GameState.flags.get("tutorial_done", false) \
+			and not Net.is_online() and DisplayServer.get_name() != "headless" and not Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--dev")):
+		start_tutorial()
+	elif GameState.day == 1 and GameState.hour() < 9.0 and not pl.has("pos"):
 		# after the area title card has faded, so the two never overlap
 		get_tree().create_timer(5.5).timeout.connect(func():
 			if is_instance_valid(hud):
 				hud.banner("DEAD SEASON", "Autumn, day 1. Raise the walls. Fill the larder. Bring everyone home before dark.", 7.0))
+
+
+var tutorial: Node
+
+
+func start_tutorial() -> void:
+	if tutorial and is_instance_valid(tutorial):
+		return
+	tutorial = load("res://scripts/world/tutorial.gd").new()
+	tutorial.game = self
+	# after the area title card has faded
+	get_tree().create_timer(4.0).timeout.connect(func():
+		if is_instance_valid(self) and tutorial:
+			add_child(tutorial))
 
 
 ## Client: GameState was received from the host already.
@@ -524,7 +541,7 @@ func _guard_shot() -> void:
 func _on_dusk_warning() -> void:
 	Audio.sfx("bell", -2, 0.0)
 	if area_def.get("kind") != "homestead":
-		hud.banner("DUSK APPROACHES", "The bell tolls. Get everyone home before dark.", 6.0)
+		hud.banner("DUSK APPROACHES", "The bell tolls. Get everyone home before dark.", 6.0, true)
 	else:
 		hud.banner("DUSK APPROACHES", "Close the gate. Man the walls.", 5.0)
 
@@ -536,7 +553,7 @@ func _on_nightfall() -> void:
 		if Net.is_host():
 			_start_raid()
 	else:
-		hud.banner("NIGHT HAS FALLEN", "You are far from home. They are faster in the dark.", 6.0)
+		hud.banner("NIGHT HAS FALLEN", "You are far from home. They are faster in the dark.", 6.0, true)
 		if Net.is_host():
 			_spawn_area_enemies_night_only()
 

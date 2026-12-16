@@ -505,7 +505,6 @@ func _refresh_goal() -> void:
 			var tw := goal_lbl.create_tween()
 			goal_lbl.modulate = Color(1.6, 1.4, 0.9)
 			tw.tween_property(goal_lbl, "modulate", Color.WHITE, 1.2)
-			Narrator.say(Narrator._clean(text.split("  ")[0]))
 	var dist := ""
 	if _goal_target is Vector3 and game.local_player:
 		var d: float = game.local_player.global_position.distance_to(_goal_target)
@@ -604,11 +603,14 @@ func toast(text: String, kind := "info") -> void:
 	tw.tween_callback(r.queue_free)
 
 
-func banner(title: String, sub: String, seconds := 4.0) -> void:
+func banner(title: String, sub: String, seconds := 4.0, speak := false) -> void:
 	banner_title.text = title
 	banner_box.modulate.a = 1.0
 	_banner_t = seconds
-	if sub != "":
+	# spoken lines show as subtitles; the rest are printed under the title
+	banner_sub.text = sub
+	banner_sub.visible = sub != "" and not (speak and Narrator.enabled())
+	if speak and sub != "":
 		Narrator.say(sub)
 
 
@@ -624,7 +626,10 @@ func area_title(title: String, desc: String) -> void:
 	tw.tween_property(area_box, "modulate:a", 1.0, 1.0)
 	tw.tween_interval(2.5)
 	tw.tween_property(area_box, "modulate:a", 0.0, 1.5)
-	if desc != "":
+	# an area is described aloud only the first time you arrive
+	var key := "heard_" + title
+	if desc != "" and not GameState.flags.get(key, false):
+		GameState.flags[key] = true
 		Narrator.say(desc)
 
 
@@ -704,8 +709,9 @@ func dawn_report(report: Dictionary) -> void:
 		spoken.append(Narrator.line("The fire went out. Everyone is freezing."))
 	if all.contains("Winter in"):
 		spoken.append(Narrator.line("Winter is coming. Stock food and firewood."))
-	for l in spoken:
-		Narrator.say(l)
+	# only the most urgent line is read out; the card shows the rest
+	if not spoken.is_empty():
+		Narrator.say(spoken[0])
 	# card: gains and losses as short rows
 	report_panel = UIKit.panel(Vector2(460, 0))
 	report_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)

@@ -25,7 +25,9 @@ func _ready() -> void:
 	var vb := VBoxContainer.new()
 	p.add_child(vb)
 	vb.add_child(UIKit.heading("Who Holds the Homestead?", 38))
-	Narrator.say(Narrator.line("Autumn has come to Wrenfield, and the dead with it. Four of you made it to the old Ashby farm. Choose who you begin as. You can switch later at the planning table."), true)
+	# printed, not read aloud: the player is busy choosing here
+	Narrator.stop()
+	vb.add_child(UIKit.label("Four of you made it to the old Ashby farm. Pick who you begin as; you can switch later at the planning table.", 21, UIKit.MUTED))
 	cards = HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 18)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -66,7 +68,6 @@ func _ready() -> void:
 			row.add_child(bar)
 			card.add_child(row)
 		var btn := UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 280)
-		UIKit.speak_on_focus(btn, s.get("bio", ""))
 		card.add_child(btn)
 		cards.add_child(card)
 	var coop_row := HBoxContainer.new()
@@ -82,6 +83,10 @@ func _ready() -> void:
 		Audio.ui("ui_back")
 		queue_free()))
 	UIKit.focus_first(cards)
+
+
+func _exit_tree() -> void:
+	Narrator.stop()
 
 
 func _begin(sid: String) -> void:

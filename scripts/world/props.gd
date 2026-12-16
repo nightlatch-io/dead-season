@@ -1041,6 +1041,12 @@ const CONTAINER_MODELS := {"crate": "Crate_Wooden", "cabinet": "Cabinet", "locke
 
 
 static func container(kind: String) -> Node3D:
+	if kind == "bag":
+		# a dropped duffel/sack, lying a little askew so it reads as dropped
+		var bag := prop_model("Bag", 1.15)
+		if bag:
+			bag.get_child(0).rotation_degrees = Vector3(0, randf() * 360.0, randf_range(-8, 8))
+			return bag
 	if CONTAINER_MODELS.has(kind):
 		var pm := prop_model(CONTAINER_MODELS[kind])
 		if pm:

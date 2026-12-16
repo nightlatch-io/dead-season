@@ -21,6 +21,27 @@ func run(dir: String) -> void:
 	var main := get_tree().get_first_node_in_group("main")
 	await wait(6.0)
 	await shot("01_title")
+	var title := get_tree().get_first_node_in_group("title")
+	if title == null:
+		for n in get_tree().root.find_children("*", "", true, false):
+			if n is TitleScreen:
+				title = n
+				break
+	if title:
+		var ng := NewGamePanel.new()
+		title._sub(ng)
+		await wait(1.0)
+		await shot("01b_new_game")
+		ng.queue_free()
+		await wait(0.3)
+		var up: Control = load("res://scripts/ui/update_panel.gd").new()
+		title._sub(up)
+		await wait(4.0)
+		await shot("01c_updates")
+		up.queue_free()
+	if "--tutorial" in OS.get_cmdline_user_args():
+		await _tutorial_tour(main)
+		return
 	main.new_game("tobias")
 	await wait(1.0)
 	var game: Node = get_tree().get_first_node_in_group("game_world")
@@ -85,4 +106,36 @@ func run(dir: String) -> void:
 	game.open_menu.add_child(OptionsPanel.new())
 	await wait(1.0)
 	await shot("10_options")
+	get_tree().quit()
+
+
+func _tutorial_tour(main: Node) -> void:
+	main.new_game("tobias")
+	await wait(1.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	game.start_tutorial()
+	await wait(6.0)
+	await shot("t1_move")
+	var t: Node = game.tutorial
+	t._show(3)
+	await wait(4.0)
+	await shot("t2_walker")
+	if t._zombie and is_instance_valid(t._zombie):
+		game.damage_zombie_host(t._zombie.name, 999.0, Vector3.FORWARD, 0.0, 1)
+	await wait(2.0)
+	game.local_player.global_position = t._zombie_pos + Vector3(2.0, 0, 2.0)
+	await wait(1.5)
+	await shot("t3_bag")
+	t._show(5)
+	await wait(0.5)
+	await shot("t4_pack_step")
+	game.show_menu(TravelMenu.new())
+	await wait(1.0)
+	await shot("t5_crew")
+	var cards: Array = game.open_menu._cards.values()
+	if cards.size() > 1:
+		cards[0].button_pressed = true
+		cards[1].button_pressed = true
+	await wait(0.5)
+	await shot("t6_crew_two")
 	get_tree().quit()
