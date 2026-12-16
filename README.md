@@ -29,7 +29,8 @@ as soon as you touch the controller.
 | Reload | R | X |
 | Pack / inventory | Tab or I | Y |
 | Switch weapon | 1 / 2, mouse wheel | LB / RB |
-| Sprint | Shift | Click left stick |
+| Run | Hold Shift, or Caps Lock to toggle | Click left stick (toggle) |
+| Skip / replay narration | N | Click right stick |
 | Quick use (eat/drink/bandage) | Q | D-pad left |
 | Lantern | F | D-pad right |
 | Zoom | + / -, mouse wheel | D-pad up / down |
@@ -93,25 +94,31 @@ rain, snow settling on roofs in winter, and the painterly post-process. It also
 makes the graphics options meaningful: shadows, SSAO, SSIL, SSR, SDFGI,
 volumetric fog, MSAA/FXAA/TAA, FSR upscaling, render scale and more.
 
-## What is placeholder
+## Built for the couch
 
-Being direct about it: the **systems** are real; the **art and music are not
-final**.
+- **Little text on screen.** The play screen shows a portrait, health and
+  stamina, a minimap, one goal line at the top and your weapon. Hunger, thirst,
+  tiredness and cold only appear when they run low.
+- **Narration.** Story text, notes, new goals, area arrivals and menu
+  descriptions are read aloud with subtitles. Click the right stick (N) to skip
+  a line, or to hear the last one again. Lines are recorded with Piper TTS, a
+  generated voice (`tools/gen_voice.py`); anything unrecorded falls back to the
+  system voice, which can be turned off under Options, Audio.
+- **Characters.** Four starting survivors; Sam Carter is the balanced pick.
+  Six more can be rescued around Wrenfield.
 
-- **Art:** every model is built in code from primitives (houses, palisade,
-  survivors, zombies, weapons), with a hand-painted-looking shader and an
-  oil-paint (Kuwahara) post filter. It sets the mood and readability but it is
-  not the dark, intricate, hand-crafted look you're after. That needs real
-  modelled and textured assets (see ROADMAP.md, phase 2).
-- **Music and sound:** the title overture, the classical guitar homestead theme
-  ("Hearth and Hollow"), the town and night tracks and all sound effects are
-  synthesized by `tools/gen_audio.py`. They're there for structure and timing.
-  Real recordings should replace them. Any mod can override any track or sound
-  by file name.
+## Art, sound and what is still placeholder
+
+- **Art:** CC0 models and animation by Quaternius (characters, zombies, trees,
+  rocks, props) and CC0 photo textures from Poly Haven, with a muted ink-and-
+  paint post filter. Houses and the palisade are still assembled in code from
+  textured shapes. Full list and licenses: [CREDITS.md](CREDITS.md).
+- **Music and sound:** synthesized by `tools/gen_audio.py` as placeholders.
+  Any mod can override any track or sound by file name.
 - **Fonts:** Cinzel, Cinzel Decorative and EB Garamond, under the SIL Open Font
   License (see `assets/fonts/OFL.txt`).
-- **Content:** four districts, seven quests, six survivors and five zombie
-  types. Enough for the full loop, not a full game.
+- **Content:** four districts, seven quests, ten survivors and five zombie
+  types.
 
 ## Developer tools and mods
 

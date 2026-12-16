@@ -133,7 +133,7 @@ func _process(delta: float) -> void:
 	var sun_col := Color(1.0, 0.96, 0.9).lerp(Color(1.0, 0.6, 0.38), golden * 0.8)
 	var moon_col := Color(0.45, 0.55, 0.85)
 	sun.light_color = moon_col.lerp(sun_col, day)
-	var energy := lerpf(0.32, 1.15, day)
+	var energy := lerpf(0.42, 1.15, day)
 	var cloud := 1.0
 	match GameState.weather:
 		"overcast": cloud = 0.6
@@ -152,7 +152,7 @@ func _process(delta: float) -> void:
 	sky_mat.sky_horizon_color = Color(0.05, 0.06, 0.09).lerp(Color(0.6, 0.55, 0.48).lerp(dusk_hz, golden * 0.8), day)
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.3)
 	sky_mat.ground_bottom_color = Color(0.03, 0.03, 0.03)
-	env.ambient_light_energy = lerpf(0.45, 0.8, day)
+	env.ambient_light_energy = lerpf(0.6, 0.8, day)
 	env.ambient_light_sky_contribution = 0.85
 	# --- fog
 	var fog := float(s.get("fog", 0.03))

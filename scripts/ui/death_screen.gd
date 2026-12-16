@@ -18,6 +18,7 @@ func build() -> void:
 				free.append(sid)
 	if free.is_empty():
 		body.add_child(UIKit.label("No one is left to carry on. The homestead falls silent.", 22))
+		Narrator.say("No one is left to carry on. The homestead falls silent.", true)
 		if SaveSystem.latest_slot() != "":
 			body.add_child(UIKit.button("Load Last Save", func():
 				get_tree().paused = false
@@ -26,7 +27,8 @@ func build() -> void:
 			get_tree().paused = false
 			get_tree().get_first_node_in_group("main").to_title()))
 		return
-	body.add_child(UIKit.label("Their pack is lost. Choose who carries on from the homestead:", 20))
+	body.add_child(UIKit.label("Who carries on?", 24))
+	Narrator.say("Their pack is lost. Choose who carries on from the homestead.", true)
 	for sid in free:
 		var sd := Content.get_entry("survivors", sid)
 		var pick := func():

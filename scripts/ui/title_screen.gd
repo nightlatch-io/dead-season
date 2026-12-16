@@ -112,6 +112,9 @@ func _build_ui() -> void:
 	logo.add_theme_constant_override("shadow_outline_size", 8)
 	col.add_child(logo)
 	var tag := UIKit.label("Hold the homestead. Survive the seasons. Take back Wrenfield.", 24, UIKit.PAPER)
+	if not has_meta("spoke"):
+		set_meta("spoke", true)
+		get_tree().create_timer(1.2).timeout.connect(func(): Narrator.say("Hold the homestead. Survive the seasons. Take back Wrenfield."))
 	tag.autowrap_mode = TextServer.AUTOWRAP_OFF
 	col.add_child(tag)
 	var sp := Control.new()

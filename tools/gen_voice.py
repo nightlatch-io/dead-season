@@ -100,6 +100,10 @@ def code_lines():
                 for g in m.groups():
                     if g and "%" not in g:
                         lines.append(bytes(g, "utf-8").decode("unicode_escape"))
+        # const FOO_DESC := {"key": "spoken text", ...} dictionaries are spoken too
+        for m in re.finditer(r"const \w+_DESC\s*:?=\s*\{(.*?)\}", src, re.S):
+            for k, v in re.findall(STR + r"\s*:\s*" + STR, m.group(1)):
+                lines.append(v)
         for m in TPL_CALL.finditer(src):
             for name in category_names(m.group(2)):
                 lines.append(m.group(1).replace("%s", name))

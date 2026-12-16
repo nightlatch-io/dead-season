@@ -670,21 +670,21 @@ func dawn_report(report: Dictionary) -> void:
 	var all := " ".join(lines)
 	var spoken: Array = []
 	if "killed" in all:
-		spoken.append("We lost someone in the night.")
+		spoken.append(Narrator.line("We lost someone in the night."))
 	elif "raid broke" in all:
-		spoken.append("The raid broke against the walls.")
+		spoken.append(Narrator.line("The raid broke against the walls."))
 	elif "pushed hard" in all:
-		spoken.append("The dead pushed hard in the night.")
+		spoken.append(Narrator.line("The dead pushed hard in the night."))
 	else:
-		spoken.append("Morning. We made it through the night.")
+		spoken.append(Narrator.line("Morning. We made it through the night."))
 	if all.contains("HUNGER"):
-		spoken.append("There wasn't enough food.")
+		spoken.append(Narrator.line("There wasn't enough food."))
 	if all.contains("THIRST"):
-		spoken.append("We ran out of water.")
+		spoken.append(Narrator.line("We ran out of water."))
 	if all.contains("COLD"):
-		spoken.append("The fire went out. Everyone is freezing.")
+		spoken.append(Narrator.line("The fire went out. Everyone is freezing."))
 	if all.contains("Winter in"):
-		spoken.append("Winter is coming. Stock food and firewood.")
+		spoken.append(Narrator.line("Winter is coming. Stock food and firewood."))
 	for l in spoken:
 		Narrator.say(l)
 	# card: gains and losses as short rows

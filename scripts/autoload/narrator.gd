@@ -259,6 +259,18 @@ func _show(text: String) -> void:
 		_hint.theme = _text.theme
 	_text.text = text
 	_hint.text = "%s skip" % Settings.prompt("narrate")
+	# menus fill the middle and bottom of the screen: subtitles move to the top
+	var in_menu := get_tree() != null and get_tree().paused
+	if in_menu:
+		_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_box.grow_vertical = Control.GROW_DIRECTION_END
+		_box.offset_top = 14
+		_box.offset_bottom = 14
+	else:
+		_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_box.offset_top = -96
+		_box.offset_bottom = -96
 	_box.offset_left = 0
 	_box.offset_right = 0
 	_box.visible = true

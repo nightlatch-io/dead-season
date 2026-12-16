@@ -29,7 +29,14 @@ func _fill_pack() -> void:
 	UIKit.clear(pack_box)
 	var p := me()
 	var pack: Dictionary = p.state().get("pack", {})
-	pack_box.add_child(UIKit.label("Carrying %.1f / %.0f kg. Materials go to the stash when you get home." % [p.pack_weight(), p.pack_capacity()], 17, UIKit.MUTED))
+	var wbar := UIKit.bar(UIKit.GOLD, p.pack_capacity())
+	wbar.value = p.pack_weight()
+	wbar.custom_minimum_size = Vector2(420, 10)
+	var wrow := HBoxContainer.new()
+	wrow.add_child(UIKit.label("Pack  %.0f / %.0f kg  " % [p.pack_weight(), p.pack_capacity()], 20, UIKit.MUTED))
+	wbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	wrow.add_child(wbar)
+	pack_box.add_child(wrow)
 	if pack.is_empty():
 		pack_box.add_child(UIKit.label("Your pack is empty.", 20))
 	var keys := pack.keys()
@@ -37,13 +44,17 @@ func _fill_pack() -> void:
 	for it in keys:
 		var d := Content.item(it)
 		var eff := []
-		for k in ["hunger", "thirst", "fatigue", "health", "warmth"]:
+		var names := {"hunger": "food", "thirst": "water", "fatigue": "rest", "health": "health", "warmth": "warmth"}
+		for k in ["health", "hunger", "thirst", "warmth", "fatigue"]:
 			if d.has(k):
-				eff.append("%s %+d" % [k, int(d[k])])
-		var txt := "%s  x%d    %s" % [d.get("name", it), int(pack[it]), ", ".join(eff)]
+				var v := int(d[k]) * (-1 if k == "fatigue" else 1)
+				eff.append("%+d %s" % [v, names[k]])
+		var txt := "%s  ×%d" % [d.get("name", it), int(pack[it])]
+		if not eff.is_empty():
+			txt += "      " + "  ".join(eff.slice(0, 2))
 		var b := UIKit.button(txt, func(): _use(it), 820)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.tooltip_text = d.get("desc", "")
+		UIKit.speak_on_focus(b, d.get("desc", ""))
 		b.focus_entered.connect(func(): focused_item = it)
 		pack_box.add_child(b)
 
@@ -61,13 +72,15 @@ func _fill_weapons() -> void:
 	var p := me()
 	var s := p.state()
 	var ws: Array = s.get("weapons", [])
-	weap_box.add_child(UIKit.label("Carry up to 3 weapons. %s is best with: %s" % [p.sdef.get("name", ""), _best_classes(p.sdef)], 17, UIKit.MUTED))
 	for i in ws.size():
 		var w := Content.weapon(ws[i])
 		var aff := float(p.sdef.get("affinity", {}).get(w.get("class", ""), 1.0))
-		var line := "%s%s  [%s]  dmg %d  x%.2f affinity" % ["> " if i == int(s.get("equipped", 0)) else "   ", w.get("name", ws[i]), w.get("class", ""), int(w.get("damage", 0)), aff]
+		var fit := "good fit" if aff >= 1.15 else ("poor fit" if aff < 0.9 else "")
+		var line := "%s%s" % ["▶ " if i == int(s.get("equipped", 0)) else "    ", w.get("name", ws[i])]
 		if w.has("ammo"):
-			line += "   %d in mag" % int(s.get("mags", {}).get(ws[i], 0))
+			line += "    %d loaded" % int(s.get("mags", {}).get(ws[i], 0))
+		if fit != "":
+			line += "    (%s)" % fit
 		var equip := func():
 			s["equipped"] = i
 			p.refresh_weapon()
@@ -76,6 +89,7 @@ func _fill_weapons() -> void:
 		var b := UIKit.button(line, equip, 820)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_entered.connect(func(): focused_item = "weapon:" + ws[i])
+		UIKit.speak_on_focus(b, w.get("desc", ""))
 		weap_box.add_child(b)
 
 
@@ -90,15 +104,35 @@ func _fill_char(box: VBoxContainer) -> void:
 	var p := me()
 	var sd := p.sdef
 	var s := p.state()
-	box.add_child(UIKit.label(sd.get("bio", ""), 20))
-	var t := sd.get("trait", {})
-	box.add_child(UIKit.rich("[b][color=#c9a45c]%s[/color][/b] - %s" % [t.get("name", ""), t.get("desc", "")]))
-	var sk := ""
-	for k in sd.get("skills", {}).keys():
-		sk += "%-12s %s\n" % [k.capitalize(), "◆".repeat(int(sd["skills"][k])) + "◇".repeat(5 - int(sd["skills"][k]))]
-	box.add_child(UIKit.rich("[b]Skills[/b]\n" + sk))
-	box.add_child(UIKit.rich("Speed x%.2f    Health %d    Stamina %d\nMorale %d" % [float(sd.get("speed", 1)), int(p.max_hp), int(p.max_stamina), int(s.get("morale", 70))]))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	box.add_child(row)
+	var tex := Portraits.get_tex(p.survivor_id, sd)
+	if tex:
+		var t := TextureRect.new()
+		t.texture = tex
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		t.custom_minimum_size = Vector2(200, 200)
+		row.add_child(t)
+	var col := VBoxContainer.new()
+	row.add_child(col)
+	var tr: Dictionary = sd.get("trait", {})
+	col.add_child(UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n%s" % [tr.get("name", ""), tr.get("desc", "")]))
+	col.add_child(UIKit.label("Best with %s" % _best_classes(sd), 20, UIKit.MUTED))
+	for st in [["Health", p.max_hp, 150.0], ["Stamina", p.max_stamina, 150.0], ["Morale", float(s.get("morale", 70)), 100.0]]:
+		var r := HBoxContainer.new()
+		var l := UIKit.label(st[0], 20, UIKit.MUTED)
+		l.custom_minimum_size.x = 110
+		r.add_child(l)
+		var bar := UIKit.bar(UIKit.GOLD, st[2])
+		bar.value = st[1]
+		bar.custom_minimum_size = Vector2(260, 10)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r.add_child(bar)
+		col.add_child(r)
 	var b := UIKit.button("Close", close)
+	UIKit.speak_on_focus(b, sd.get("bio", ""))
 	box.add_child(b)
 
 

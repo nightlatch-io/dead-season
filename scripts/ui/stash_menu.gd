@@ -57,9 +57,9 @@ func _fill(keep := false) -> void:
 
 
 func _row(box: VBoxContainer, it: String, n: int, side: String) -> void:
-	var b := UIKit.button("%s  x%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 500)
+	var b := UIKit.button("%s  ×%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 500)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.tooltip_text = Content.item(it).get("desc", "")
+	UIKit.speak_on_focus(b, Content.item(it).get("desc", ""))
 	b.focus_entered.connect(func():
 		focused = it
 		focused_side = side)
