@@ -512,15 +512,18 @@ func remove_from_stash(item: String, count: int) -> int:
 	return removed
 
 
+## Put these items into the stash. The caller has already taken them out of
+## the survivor's pack (the owner of a survivor is the authority on its
+## pack), so only the given items move and the rest of the pack is untouched.
 func deposit_pack(survivor_id: String, pack: Dictionary) -> void:
 	var n := 0
 	for it in pack.keys():
+		if int(pack[it]) <= 0:
+			continue
 		add_to_stash(it, int(pack[it]))
 		n += int(pack[it])
-	if roster.has(survivor_id):
-		roster[survivor_id]["pack"] = {}
-	if n > 0:
-		notify.emit("%d items stored in the homestead stash." % n, "loot")
+	if n > 1 or pack.size() > 1:
+		notify.emit("Stored %d items in the homestead stash." % n, "loot")
 	roster_changed.emit()
 
 
@@ -531,12 +534,19 @@ func take_from_stash(survivor_id: String, item: String, count: int) -> void:
 	if got <= 0:
 		return
 	var def := Content.item(item)
+	var pack: Dictionary = roster[survivor_id]["pack"]
 	if def.get("category") == "weapon":
+		# into a free weapon slot if there is one (and they don't carry it
+		# already); any others ride in the pack as items, like when looting
 		var ws: Array = roster[survivor_id]["weapons"]
-		ws.append(item)
-		roster[survivor_id]["mags"][item] = 0
+		var left := got
+		if ws.size() < 3 and not ws.has(item):
+			ws.append(item)
+			roster[survivor_id]["mags"][item] = 0
+			left -= 1
+		if left > 0:
+			pack[item] = int(pack.get(item, 0)) + left
 	else:
-		var pack: Dictionary = roster[survivor_id]["pack"]
 		pack[item] = int(pack.get(item, 0)) + got
 	roster_changed.emit()
 	mark_dirty()

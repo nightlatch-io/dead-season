@@ -249,6 +249,54 @@ func _stash_take() -> void:
 	await wait(0.15)
 	var f1 := get_viewport().gui_get_focus_owner()
 	check(f1 != null and m.right.is_ancestor_of(f1), "stash: right on the controller moves from backpack to stash (%s -> %s)" % [f0, f1])
+	# storing ONE item must move exactly one and leave the rest of the pack alone
+	pack = p.state()["pack"]
+	pack["bandage"] = 2
+	pack["canned_beans"] = 4
+	var st_b := GameState.stash_count("bandage")
+	m._move("bandage", "pack", 1)
+	await wait(0.2)
+	pack = p.state()["pack"]
+	check(int(pack.get("bandage", 0)) == 1 and int(pack.get("canned_beans", 0)) == 4 and GameState.stash_count("bandage") == st_b + 1,
+		"stash: storing one moves exactly one, the rest stays (pack bandage %d beans %d, stash bandage %d -> %d)" % [int(pack.get("bandage", 0)), int(pack.get("canned_beans", 0)), st_b, GameState.stash_count("bandage")])
+	# take all: totals add up on both sides
+	var st_beans := GameState.stash_count("canned_beans")
+	var pk_beans := int(pack.get("canned_beans", 0))
+	m._move("canned_beans", "stash", 9999)
+	await wait(0.2)
+	pack = p.state()["pack"]
+	var got := int(pack.get("canned_beans", 0)) - pk_beans
+	check(got > 0 and GameState.stash_count("canned_beans") == st_beans - got,
+		"stash: take all, counts add up (took %d, stash %d -> %d)" % [got, st_beans, GameState.stash_count("canned_beans")])
+	# store everything: all of it arrives, and the controller can still move around
+	var total := 0
+	for k in pack.keys():
+		total += int(pack[k])
+	var before_all := 0
+	for k in pack.keys():
+		before_all += GameState.stash_count(k)
+	var keys := pack.keys()
+	m._deposit_all()
+	await wait(0.3)
+	var after_all := 0
+	for k in keys:
+		after_all += GameState.stash_count(k)
+	check(p.state()["pack"].is_empty() and after_all == before_all + total, "stash: store everything moves every item (%d stored)" % (after_all - before_all))
+	var f2 := get_viewport().gui_get_focus_owner()
+	check(f2 != null and m.is_ancestor_of(f2) and f2.is_visible_in_tree(), "stash: after store everything the controller still has a place in the menu (%s)" % f2)
+	var ev2 := InputEventAction.new()
+	ev2.action = "ui_down"
+	ev2.pressed = true
+	Input.parse_input_event(ev2)
+	await wait(0.15)
+	var f3 := get_viewport().gui_get_focus_owner()
+	check(f3 != null and m.is_ancestor_of(f3), "stash: and can move down the list (%s)" % f3)
+	# a weapon comes out one at a time
+	GameState.add_to_stash("kitchen_knife", 2)
+	var wc := GameState.stash_count("kitchen_knife")
+	m._move("kitchen_knife", "stash", 9999)
+	await wait(0.2)
+	check(GameState.stash_count("kitchen_knife") == wc - 1, "stash: weapons are taken one at a time (%d -> %d)" % [wc, GameState.stash_count("kitchen_knife")])
 	game.close_menus_for_test()
 	await wait(0.2)
 

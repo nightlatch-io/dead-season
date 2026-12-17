@@ -7,6 +7,8 @@ var right: VBoxContainer
 var focused := ""
 var focused_side := ""
 var _hint: RichTextLabel
+var _focused_index := 0
+var _store_all_btn: Button
 const HINT := {
 	"pack": "{ui_accept} store one in the stash    {ui_alt} store all of it    {ui_alt2} store everything    {ui_cancel} close",
 	"stash": "{ui_accept} take one into your backpack    {ui_alt} take all you can carry    {ui_cancel} close",
@@ -42,7 +44,8 @@ func build() -> void:
 			right = vb
 	_hint = UIKit.prompt_line(HINT["stash"], 17)
 	body.add_child(_hint)
-	body.add_child(UIKit.button("Store everything in the stash", _deposit_all))
+	_store_all_btn = UIKit.button("Store everything in the stash", _deposit_all)
+	body.add_child(_store_all_btn)
 	_fill()
 	GameState.stash_changed.connect(func(): if is_inside_tree(): call_deferred("_fill", true))
 
@@ -60,7 +63,39 @@ func _fill(keep := false) -> void:
 	for it in GameState.all_stash_items():
 		_row(right, it, GameState.stash_count(it), "stash")
 	if keep:
-		UIKit.focus_first(left if focused_side == "pack" else right)
+		_refocus()
+
+
+## After the lists are rebuilt, keep the controller somewhere useful: the same
+## item on the same side if it's still there, else the row where it was, else
+## the other list (e.g. after storing everything the backpack is empty).
+func _refocus() -> void:
+	var box: VBoxContainer = left if focused_side == "pack" else right
+	var other: VBoxContainer = right if focused_side == "pack" else left
+	var btns := _item_buttons(box)
+	for b in btns:
+		if b.get_meta("item", "") == focused:
+			b.call_deferred("grab_focus")
+			return
+	if not btns.is_empty():
+		btns[clampi(_focused_index, 0, btns.size() - 1)].call_deferred("grab_focus")
+		return
+	var ob := _item_buttons(other)
+	if not ob.is_empty():
+		ob[0].call_deferred("grab_focus")
+	elif _store_all_btn:
+		_store_all_btn.call_deferred("grab_focus")
+
+
+func _item_buttons(box: VBoxContainer) -> Array:
+	var out := []
+	for row in box.get_children():
+		if row.is_queued_for_deletion():
+			continue   # the old rows, still in the tree until the frame ends
+		for c in row.get_children():
+			if c is Button and c.has_meta("item"):
+				out.append(c)
+	return out
 
 
 ## One row: the item (select it to move one) and a button that moves all of
@@ -70,9 +105,12 @@ func _row(box: VBoxContainer, it: String, n: int, side: String) -> void:
 	row.add_theme_constant_override("separation", 8)
 	var b := UIKit.item_button(it, "%s  ×%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 370)
 	b.tooltip_text = "Store one in the stash" if side == "pack" else "Take one into your backpack"
+	b.set_meta("item", it)
+	var idx := box.get_child_count()
 	b.focus_entered.connect(func():
 		focused = it
 		focused_side = side
+		_focused_index = idx - (1 if side == "pack" else 0)
 		_hint.text = "[center]%s[/center]" % UIKit.prompts(HINT[side], 27))
 	row.add_child(b)
 	var all := UIKit.button("Store all" if side == "pack" else "Take all", func(): _move(it, side, 9999), 122)
@@ -95,6 +133,8 @@ func _move(it: String, side: String, count: int) -> void:
 		GameState.req("deposit_pack", [p.survivor_id, {it: n}])
 	else:
 		var n := mini(count, GameState.stash_count(it))
+		if Content.item(it).get("category") == "weapon":
+			n = mini(n, 1)   # weapons one at a time (each takes a slot)
 		var unit := float(Content.item(it).get("weight", 0.5))
 		if unit > 0:
 			n = mini(n, int(floor((p.pack_capacity() - p.pack_weight()) / unit)))
