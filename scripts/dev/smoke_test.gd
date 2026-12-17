@@ -60,6 +60,17 @@ func _title_focus() -> void:
 		var panel: Control = pair[1].new()
 		title._sub(panel)
 		await focus_trap(panel, "title: " + pair[0])
+		if panel is NewGamePanel:
+			# D-pad right walks across every survivor, then wraps
+			await get_tree().process_frame
+			var bs: Array = panel.choice_buttons
+			bs[0].grab_focus()
+			var seen := {}
+			for i in bs.size():
+				seen[get_viewport().gui_get_focus_owner()] = true
+				await _pad(JOY_BUTTON_DPAD_RIGHT)
+			check(seen.size() == bs.size() and bs.size() >= 4, "character select: the D-pad reaches all %d survivors (%d)" % [bs.size(), seen.size()])
+			check(get_viewport().gui_get_focus_owner() == bs[0], "character select: right from the last survivor wraps to the first")
 		panel.queue_free()
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -131,6 +142,17 @@ func _roof_fade() -> void:
 	check(r.visible and float(r.get_meta("fade", 1.0)) < 0.01, "the roof comes back once the player walks out")
 
 
+func _pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.pressed = down
+		e.device = 0
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+
 func _tutorial_flow() -> void:
 	game.start_tutorial()
 	await wait(4.5)
@@ -148,6 +170,16 @@ func _tutorial_flow() -> void:
 	await wait(5.0)
 	check(t._pack_total() > pack0, "searching the crate fills the pack")
 	check(gift == "" or t._weapons().has(gift), "crate gives a weapon (%s)" % gift)
+	# the weapon-swap step passes with the controller's RB
+	if t._weapons().size() >= 2:
+		t._show(t.S_SWAP)
+		await wait(0.5)
+		var eq0: int = p.state().get("equipped", 0)
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+		check(int(p.state().get("equipped", 0)) != eq0, "RB switches to the next weapon")
+		await _pad(JOY_BUTTON_LEFT_SHOULDER)
+		await wait(0.2)
+		check(t.step == t.S_SWAP and t._done, "swapping with RB (even back with LB) passes the tutorial's swap step")
 	t._show(t.S_LISTEN)
 	check(t._marker_pos.distance_to(p.global_position) > 20.0, "walker warning marker is far away (%.0f m)" % t._marker_pos.distance_to(p.global_position))
 	t._show(t.S_WALKER)
@@ -185,6 +217,14 @@ func run() -> void:
 	await _game_focus()
 	await _mouse_controls()
 	await _roof_fade()
+	# quick use takes the item you picked, not just what you need most
+	var qp: Node = game.local_player
+	var pk: Dictionary = qp.state()["pack"]
+	pk["canned_beans"] = 2
+	pk["bandage"] = 2
+	qp.set_quick_item("bandage")
+	qp.quick_use()
+	check(int(pk.get("bandage", 0)) == 1 and int(pk.get("canned_beans", 0)) == 2, "quick use takes the picked item (bandage), not food")
 	# every key and mouse button does one job
 	var used := {}
 	for act in ["attack", "aim", "interact", "dodge", "reload", "inventory", "weapon_next", "weapon_prev", "sprint", "sprint_hold",

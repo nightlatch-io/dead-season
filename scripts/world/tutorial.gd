@@ -260,8 +260,11 @@ func _process(delta: float) -> void:
 				_equipped_at_start = int(p.state().get("equipped", 0))
 				_complete()
 		S_SWAP:
-			if int(p.state().get("equipped", 0)) != _equipped_at_start:
+			# any swap counts, even one that ends where it started (LB then RB)
+			var eq := int(p.state().get("equipped", 0))
+			if eq != _equipped_at_start or (not paused and (Input.is_action_just_pressed("weapon_next") or Input.is_action_just_pressed("weapon_prev"))):
 				_complete()
+			_equipped_at_start = eq
 		S_SWING:
 			if _swings0 < 0:
 				_swings0 = p.swings

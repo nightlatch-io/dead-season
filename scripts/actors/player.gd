@@ -645,10 +645,37 @@ func use_item(item: String) -> bool:
 	return true
 
 
+## The item quick use ({quick_use}, D-pad left) reaches for: the one you
+## picked in the pack (state "quick"), while you still carry it.
+func quick_item() -> String:
+	var q: String = state().get("quick", "")
+	return q if q != "" and int(state().get("pack", {}).get(q, 0)) > 0 else ""
+
+
+func set_quick_item(item: String) -> void:
+	state()["quick"] = item
+
+
+## Can this be eaten, drunk or used on yourself?
+static func usable(item: String) -> bool:
+	var d := Content.item(item)
+	for k in ["health", "hunger", "thirst", "warmth", "fatigue"]:
+		if d.has(k):
+			return true
+	return false
+
+
 func quick_use() -> void:
-	## Eat/drink/heal whatever is most needed from the backpack.
+	## Use the picked quick item; with none picked (or none left), whatever
+	## is most needed from the backpack.
 	var s := state()
 	var pack: Dictionary = s.get("pack", {})
+	var picked := quick_item()
+	if picked != "":
+		use_item(picked)
+		if int(pack.get(picked, 0)) <= 0:
+			GameState.notify.emit("That was your last %s." % Content.item_name(picked), "warn")
+		return
 	var need := "health" if hp() < max_hp * 0.5 else ("thirst" if float(s.get("thirst", 100)) < float(s.get("hunger", 100)) else "hunger")
 	var best := ""
 	var best_v := 0.0

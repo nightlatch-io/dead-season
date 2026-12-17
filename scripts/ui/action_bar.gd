@@ -15,7 +15,7 @@ var _pad_shown := -1
 const SLOTS := [
 	["pack", "pack", "Pack", "Your pack: items, weapons and your survivor", "inventory", "_pack"],
 	["weapon", "", "Weapon", "Equipped weapon. Click to switch to the next one", "weapon_next", "_weapon"],
-	["quick", "medkit", "Use", "Quick use: eat, drink or heal, whatever you need most", "quick_use", "_quick"],
+	["quick", "medkit", "Use", "Quick use: the item you picked in the pack (Y there), or whatever you need most", "quick_use", "_quick"],
 	["light", "flashlight", "Light", "Flashlight on or off", "flashlight", "_light"],
 	["map", "area_map", "Map", "Map of this area", "map", "_map"],
 	["journal", "journal", "Journal", "Journal: tasks, seasons, the town and your people", "journal", "_journal"],
@@ -153,6 +153,11 @@ func _refresh() -> void:
 	ws["name"].text = str(w.get("name", wid)).get_slice(" ", str(w.get("name", wid)).get_slice_count(" ") - 1)
 	ws["btn"].tooltip_text = "%s. Click to switch to the next weapon  (%s)" % [w.get("name", wid), Settings.prompt("weapon_next").trim_prefix("[").trim_suffix("]")]
 	ws["count"].text = str(int(p.state().get("mags", {}).get(wid, 0))) if w.has("ammo") else ""
+	var qs: Dictionary = _slots["quick"]
+	var q: String = p.quick_item()
+	qs["icon"].texture = UIKit.icon(q) if q != "" and UIKit.icon(q) else UIKit.icon("medkit")
+	qs["count"].text = str(int(p.state().get("pack", {}).get(q, 0))) if q != "" else ""
+	qs["name"].text = str(Content.item_name(q)).get_slice(" ", 0) if q != "" else "Use"
 	_slots["light"]["icon"].self_modulate = TINT["light"] if p.light_on else Color(0.62, 0.6, 0.56)
 
 

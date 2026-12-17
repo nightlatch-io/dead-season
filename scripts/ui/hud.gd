@@ -23,6 +23,8 @@ var _goal_pointer: Polygon2D
 var weapon_name: Label
 var weapon_ammo: Label
 var weapon_cond: FramedBar
+var weapon_cond_row: HBoxContainer
+var weapon_cond_lbl: Label
 var prompt_lbl: RichTextLabel
 var hint_lbl: RichTextLabel
 var toasts: VBoxContainer
@@ -181,10 +183,21 @@ func _ready() -> void:
 	weapon_name.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_shadowed(weapon_name)
 	wp.add_child(weapon_name)
+	# weapon condition: a labelled bar, "Condition 72%"
+	weapon_cond_row = HBoxContainer.new()
+	weapon_cond_row.alignment = BoxContainer.ALIGNMENT_END
+	weapon_cond_row.add_theme_constant_override("separation", 10)
+	weapon_cond_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wp.add_child(weapon_cond_row)
+	weapon_cond_lbl = UIKit.label("Condition", 17, UIKit.PAPER)
+	weapon_cond_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	weapon_cond_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_shadowed(weapon_cond_lbl)
+	weapon_cond_row.add_child(weapon_cond_lbl)
 	weapon_cond = _bar(Color(0.85, 0.75, 0.5), Vector2(200, 14))
 	weapon_cond.notches = false
-	weapon_cond.size_flags_horizontal = Control.SIZE_SHRINK_END
-	wp.add_child(weapon_cond)
+	weapon_cond.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	weapon_cond_row.add_child(weapon_cond)
 	# --- prompt (bottom-center)
 	prompt_lbl = UIKit.rich("")
 	prompt_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -204,7 +217,10 @@ func _ready() -> void:
 	progress_bar.visible = false
 	root.add_child(progress_bar)
 	progress_lbl = UIKit.label("", 22)
+	progress_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF   # it had no width, so it wrapped letter by letter
+	progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	progress_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	progress_lbl.custom_minimum_size = Vector2(300, 0)
 	progress_lbl.position = Vector2(-150, -275)
 	progress_lbl.visible = false
 	_shadowed(progress_lbl)
@@ -411,10 +427,11 @@ func _refresh() -> void:
 		var dur := int(s.get("durability", {}).get(p.current_weapon_id(), int(w["durability"])))
 		weapon_cond.max_value = float(w["durability"])
 		weapon_cond.value = dur
-		weapon_cond.visible = true
+		weapon_cond_row.visible = true
+		weapon_cond_lbl.text = "Condition %d%%" % roundi(100.0 * dur / maxf(1.0, float(w["durability"])))
 		weapon_cond.modulate = Color(1, 0.5, 0.4) if dur < float(w["durability"]) * 0.2 else Color.WHITE
 	else:
-		weapon_cond.visible = false
+		weapon_cond_row.visible = false
 	# prompt
 	if p.interact_target and p.searching_t < 0:
 		prompt_lbl.text = "[center]%s  %s[/center]" % [Settings.prompt_bb("interact", 34), p.interact_target.prompt()]

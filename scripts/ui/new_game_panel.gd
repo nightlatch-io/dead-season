@@ -4,6 +4,7 @@ extends Control
 
 var host_coop := false
 var cards: HBoxContainer
+var choice_buttons: Array[Button] = []
 
 
 func _init() -> void:
@@ -32,6 +33,7 @@ func _ready() -> void:
 	cards.add_theme_constant_override("separation", 18)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(cards)
+	var btns: Array[Button] = []
 	for s in Content.list("survivors"):
 		if not s.get("starting", false):
 			continue
@@ -73,6 +75,7 @@ func _ready() -> void:
 		card.add_child(push)
 		var btn := UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 280)
 		card.add_child(btn)
+		btns.append(btn)
 		cards.add_child(card)
 	var coop_row := HBoxContainer.new()
 	var cl := UIKit.label("Co-op", 22)
@@ -86,7 +89,23 @@ func _ready() -> void:
 	vb.add_child(UIKit.button("Back", func():
 		Audio.ui("ui_back")
 		queue_free()))
-	UIKit.focus_first(cards)
+	# explicit pad/arrow-key route: left/right walks the four "Begin as" buttons
+	# (wrapping), down goes to Co-op, then Back
+	var back: Control = vb.get_child(vb.get_child_count() - 1)
+	for i in btns.size():
+		var b := btns[i]
+		b.focus_neighbor_left = b.get_path_to(btns[(i - 1 + btns.size()) % btns.size()])
+		b.focus_neighbor_right = b.get_path_to(btns[(i + 1) % btns.size()])
+		b.focus_neighbor_top = b.get_path_to(b)
+		b.focus_neighbor_bottom = b.get_path_to(coop)
+	coop.focus_neighbor_top = coop.get_path_to(btns[0]) if btns.size() > 0 else NodePath()
+	coop.focus_neighbor_bottom = coop.get_path_to(back)
+	back.focus_neighbor_top = back.get_path_to(coop)
+	choice_buttons = btns
+	if btns.size() > 0:
+		btns[0].grab_focus.call_deferred()
+	else:
+		UIKit.focus_first(cards)
 
 
 func _exit_tree() -> void:

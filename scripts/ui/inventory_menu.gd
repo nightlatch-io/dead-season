@@ -21,7 +21,7 @@ func build() -> void:
 	_fill_pack()
 	_fill_weapons()
 	_fill_char(char_box)
-	footer("{ui_accept} use / equip    {ui_alt} drop    {tab_prev} {tab_next} switch tab    {ui_cancel} close")
+	footer("{ui_accept} use / equip    {ui_alt2} set quick use    {ui_alt} drop    {tab_prev} {tab_next} tabs    {ui_cancel} close")
 	body.add_child(UIKit.button("Close", close))
 
 
@@ -55,11 +55,15 @@ func _fill_pack() -> void:
 				var v := int(d[k]) * (-1 if k == "fatigue" else 1)
 				eff.append("%+d %s" % [v, names[k]])
 		var txt := "%s  ×%d" % [d.get("name", it), int(pack[it])]
+		if p.quick_item() == it:
+			txt = "★ " + txt + "   (quick use)"
 		if not eff.is_empty():
 			txt += "      " + "  ".join(eff.slice(0, 2))
 		var b := UIKit.item_button(it, txt, func(): _use(it), 820)
 		UIKit.speak_on_focus(b, d.get("desc", ""))
 		b.focus_entered.connect(func(): focused_item = it)
+		b.mouse_entered.connect(func(): focused_item = it)
+		b.set_meta("item", it)
 		pack_box.add_child(b)
 
 
@@ -139,6 +143,20 @@ func _fill_char(box: VBoxContainer) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_alt2") and focused_item != "" and not focused_item.begins_with("weapon:"):
+		var p := me()
+		if not p.usable(focused_item):
+			GameState.notify.emit("%s isn't something you can quick use." % Content.item_name(focused_item), "info")
+		else:
+			var it := focused_item
+			p.set_quick_item("" if p.quick_item() == it else it)
+			Audio.ui("ui_accept")
+			_fill_pack()
+			for b in pack_box.get_children():
+				if b is Button and b.has_meta("item") and b.get_meta("item") == it:
+					b.grab_focus()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_alt") and focused_item != "":
 		_drop(focused_item)
 		get_viewport().set_input_as_handled()
