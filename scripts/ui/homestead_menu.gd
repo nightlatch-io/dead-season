@@ -129,6 +129,7 @@ func _survivors(box: VBoxContainer) -> void:
 			t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			t.custom_minimum_size = Vector2(64, 64)
+			t.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			row.add_child(t)
 		var info := VBoxContainer.new()
 		info.custom_minimum_size = Vector2(330, 0)
@@ -139,7 +140,11 @@ func _survivors(box: VBoxContainer) -> void:
 		info.add_child(hb)
 		row.add_child(info)
 		if owner != 0:
-			row.add_child(UIKit.label("Played by %s" % Net.player_name(owner), 18, Color(0.5, 0.65, 0.8)))
+			var pl := UIKit.label("You are playing as them" if owner == Net.my_id() else "Played by %s" % Net.player_name(owner), 20, Color(0.5, 0.65, 0.8))
+			pl.autowrap_mode = TextServer.AUTOWRAP_OFF
+			pl.custom_minimum_size = Vector2(240, 0)
+			pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			row.add_child(pl)
 		else:
 			var job: String = r.get("job", "idle")
 			var cycle := func():

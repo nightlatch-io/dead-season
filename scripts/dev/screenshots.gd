@@ -335,4 +335,8 @@ func _tutorial_tour(main: Node) -> void:
 		await shot("t11_tree_falling")
 		await wait(2.5)
 		print("TREE CHOP: felled=%s wood %d -> %d" % [GameState.area_state(game.area_id).get("felled", {}).size(), wood0, int(pl.state().get("pack", {}).get("wood", 0))])
+	game.show_menu(HomesteadMenu.new())
+	game.open_menu.tabs.current_tab = 1
+	await wait(1.0)
+	await shot("t12_survivors_tab")
 	get_tree().quit()
