@@ -157,6 +157,24 @@ static func _pad(s: StyleBoxFlat, h: float, v: float) -> StyleBoxFlat:
 	return s
 
 
+## Weights and distances in the player's units (Options > Gameplay > Units).
+## The game works in kg and metres; US is the default.
+static func metric() -> bool:
+	return int(Settings.get_val("units", 0)) == 1
+
+
+static func weight_pair(have: float, cap: float, decimals := 1) -> String:
+	var k := 1.0 if metric() else 2.20462
+	var f := "%%.%df / %%.0f %%s" % decimals
+	return f % [have * k, cap * k, "kg" if metric() else "lb"]
+
+
+static func dist(m: float) -> String:
+	if metric():
+		return "%d m" % int(m)
+	return "%d ft" % int(round(m * 3.28084))
+
+
 static func label(text: String, size := 22, color := PAPER, font: Font = null) -> Label:
 	var l := Label.new()
 	l.text = text

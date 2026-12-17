@@ -79,6 +79,7 @@ var data := {
 	"invert_zoom": false,
 	# gameplay
 	"autosave": true,
+	"units": 0,                  # 0 US (lb, ft), 1 metric (kg, m)
 	"show_hints": false,
 	"photo_textures": true,
 	"subtitles": true,

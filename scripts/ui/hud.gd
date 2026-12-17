@@ -548,7 +548,7 @@ func _refresh_goal() -> void:
 	if _goal_target is Vector3 and game.local_player:
 		var d: float = game.local_player.global_position.distance_to(_goal_target)
 		if d > 6.0:
-			dist = "  [color=#a09478]%d m[/color]" % int(d)
+			dist = "  [color=#a09478]%s[/color]" % UIKit.dist(d)
 	if text != "":
 		goal_lbl.text = text + dist
 

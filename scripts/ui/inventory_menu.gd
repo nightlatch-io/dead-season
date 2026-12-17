@@ -35,7 +35,7 @@ func _fill_pack() -> void:
 	wbar.notches = false
 	var wrow := HBoxContainer.new()
 	wrow.add_theme_constant_override("separation", 16)
-	var wl := UIKit.label("%.0f / %.0f kg" % [p.pack_weight(), p.pack_capacity()], 20, UIKit.MUTED)
+	var wl := UIKit.label(UIKit.weight_pair(p.pack_weight(), p.pack_capacity(), 0), 20, UIKit.MUTED)
 	wl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER

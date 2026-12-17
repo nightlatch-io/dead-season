@@ -224,6 +224,125 @@ func _collision_and_fade() -> void:
 	await wait(1.0)
 
 
+## Every focusable control in every menu (and every tab of it) can be reached
+## with the d-pad from where the menu puts focus, and focus never walks out of
+## the menu onto what's behind it.
+func _focus_audit() -> void:
+	var p: Node = game.local_player
+	p.state()["pack"]["bandage"] = 3
+	p.state()["pack"]["cloth"] = 2
+	var makers := {
+		"backpack": func(): return InventoryMenu.new(),
+		"journal": func(): return JournalMenu.new(),
+		"planner": func(): return HomesteadMenu.new(),
+		"stash": func(): return StashMenu.new(),
+		"travel": func(): return TravelMenu.new(),
+		"pause": func(): return PauseMenu.new(),
+		"loot": func(): return load("res://scripts/ui/loot_menu.gd").new().setup("focus_test", {"bandage": 2, "cloth": 1, "canned_beans": 1}, "Crate"),
+		"note": func(): return NoteView.new("A note."),
+	}
+	for nm in makers:
+		var m: Control = makers[nm].call()
+		game.show_menu(m)
+		await wait(0.5)
+		var pages := [-1]
+		if m.get("tabs") != null and m.tabs:
+			pages = range(m.tabs.get_tab_count())
+		for t in pages:
+			var label: String = nm
+			if t >= 0:
+				m.tabs.current_tab = t
+				m._after_tab()
+				await wait(0.3)
+				label = "%s / %s" % [nm, m.tabs.get_tab_title(t)]
+			var res := _focus_reach(m)
+			check(res == "", "controller reaches every button: %s %s" % [label, res])
+		game.close_menus_for_test()
+		await wait(0.3)
+	# the options screen, every tab
+	var op: Control = OptionsPanel.new()
+	game.hud.add_child(op)
+	await wait(0.5)
+	for t in op.tabs.get_tab_count():
+		op.tabs.current_tab = t
+		UIKit.focus_first(op.tabs.get_current_tab_control())
+		await wait(0.3)
+		var res := _focus_reach(op)
+		check(res == "", "controller reaches every button: options / %s %s" % [op.tabs.get_tab_title(t), res])
+	op.queue_free()
+	await wait(0.2)
+
+
+## "" if every focusable control under root can be reached from the focused
+## one with up/down/left/right, else what can't be (or where focus escapes to).
+func _focus_reach(root: Control) -> String:
+	var all := {}
+	var mouse_only := []
+	for c in root.find_children("*", "Control", true, false):
+		var cc: Control = c
+		if not cc.is_visible_in_tree() or cc.is_queued_for_deletion():
+			continue
+		# disabled buttons count too: the controller must be able to land on
+		# them to read what they'd do and why they can't yet
+		if cc.focus_mode == Control.FOCUS_ALL:
+			all[cc] = true
+		elif cc is BaseButton and cc.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			mouse_only.append(_cname(cc))
+	if not mouse_only.is_empty():
+		return "(mouse-only buttons: %s)" % ", ".join(mouse_only.slice(0, 6))
+	var start := get_viewport().gui_get_focus_owner()
+	if all.is_empty():
+		# nothing to select: fine if it all fits, else the pad can't scroll it
+		for sc in root.find_children("*", "ScrollContainer", true, false):
+			var scc: ScrollContainer = sc
+			if scc.is_visible_in_tree() and scc.get_child_count() > 0 and scc.get_child(0).size.y > scc.size.y + 4:
+				return "(nothing to select and the page doesn't fit: the controller can't scroll it)"
+		return ""
+	if start == null or not root.is_ancestor_of(start):
+		return "(nothing in the menu has focus: %s)" % start
+	var seen := {start: true}
+	var todo := [start]
+	var escapes := []
+	while not todo.is_empty():
+		var c: Control = todo.pop_back()
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			var n: Control = c.find_valid_focus_neighbor(side)
+			if n == null or seen.has(n):
+				continue
+			seen[n] = true
+			if not root.is_ancestor_of(n):
+				escapes.append("%s -> %s" % [_cname(c), _cname(n)])
+				continue
+			todo.append(n)
+	var missing := []
+	for c in all:
+		if not seen.has(c):
+			missing.append(_cname(c))
+	if missing.is_empty() and escapes.is_empty():
+		return ""
+	return "(unreachable %d: %s; escapes: %s)" % [missing.size(), ", ".join(missing.slice(0, 6)), ", ".join(escapes.slice(0, 3))]
+
+
+func _press(action: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
+
+
+func _refill_now(m: Control) -> void:
+	m._fill(true)
+
+
+func _cname(c: Control) -> String:
+	var t: String = c.get("text") if c.get("text") is String else ""
+	return "%s'%s'" % [c.get_class(), t.substr(0, 24)]
+
+
 ## The stash screen moves things both ways, by mouse and by controller.
 func _stash_take() -> void:
 	var p: Node = game.local_player
@@ -245,8 +364,9 @@ func _stash_take() -> void:
 	var ev := InputEventAction.new()
 	ev.action = "ui_right"
 	ev.pressed = true
-	Input.parse_input_event(ev)
-	await wait(0.15)
+	for _i in 2:   # backpack item > its Store all > the stash list
+		Input.parse_input_event(ev)
+		await wait(0.15)
 	var f1 := get_viewport().gui_get_focus_owner()
 	check(f1 != null and m.right.is_ancestor_of(f1), "stash: right on the controller moves from backpack to stash (%s -> %s)" % [f0, f1])
 	# storing ONE item must move exactly one and leave the rest of the pack alone
@@ -332,6 +452,59 @@ func _stash_take() -> void:
 					shown_ok = false
 					print("MISMATCH ", c.text, " real ", real)
 	check(shown_ok, "stash: every number on screen matches what is really there")
+	# the "how many?" box: opens on an item, the pad changes the amount, the
+	# split button halves the stack, confirm moves exactly that many
+	GameState.add_to_stash("cloth", 10)
+	_refill_now(m)
+	await wait(0.3)
+	var cb: Button = null
+	for row in m.right.get_children():
+		if not row.is_queued_for_deletion() and row.get_child(0).get_meta("item", "") == "cloth":
+			cb = row.get_child(0)
+	check(cb != null, "stash: cloth row exists")
+	if cb:
+		cb.grab_focus()
+		await wait(0.1)
+		var take_all_btn: Button = cb.get_parent().get_child(1)
+		_press("ui_right")
+		await wait(0.15)
+		check(get_viewport().gui_get_focus_owner() == take_all_btn, "stash: right on a stash item reaches its Take all button")
+		cb.grab_focus()
+		await wait(0.1)
+		cb.pressed.emit()
+		await wait(0.3)
+		check(m._pop != null and get_viewport().gui_get_focus_owner() == m._pop_slider, "stash: selecting an item opens the how-many box with the amount focused")
+		var res := _focus_reach(m._pop)
+		check(res == "", "controller reaches every button: stash how-many box " + res)
+		_press("ui_right")
+		await wait(0.1)
+		_press("ui_right")
+		await wait(0.1)
+		check(int(m._pop_slider.value) == 3, "stash: right twice on the pad = 3 (%d)" % int(m._pop_slider.value))
+		var cloth_stash := GameState.stash_count("cloth")
+		var cloth_pack := int(p.state()["pack"].get("cloth", 0))
+		_press("ui_accept")
+		await wait(0.3)
+		check(m._pop == null and GameState.stash_count("cloth") == cloth_stash - 3 and int(p.state()["pack"].get("cloth", 0)) == cloth_pack + 3,
+			"stash: confirm moves exactly 3 (stash %d -> %d, pack %d -> %d)" % [cloth_stash, GameState.stash_count("cloth"), cloth_pack, int(p.state()["pack"].get("cloth", 0))])
+		# split the stack from the stash side
+		var cb2: Button = null
+		for row in m.right.get_children():
+			if not row.is_queued_for_deletion() and row.get_child(0).get_meta("item", "") == "cloth":
+				cb2 = row.get_child(0)
+		var have := GameState.stash_count("cloth")
+		cb2.pressed.emit()
+		await wait(0.3)
+		for btn in m._pop.find_children("*", "Button", true, false):
+			if btn.text.begins_with("Split"):
+				btn.pressed.emit()
+		check(int(m._pop_slider.value) == int(ceil(have / 2.0)), "stash: split stack picks half (%d of %d)" % [int(m._pop_slider.value), have])
+		_press("ui_cancel")
+		await wait(0.3)
+		check(m._pop == null and is_instance_valid(m) and m.is_inside_tree() and GameState.stash_count("cloth") == have,
+			"stash: B closes only the how-many box and moves nothing")
+		var f := get_viewport().gui_get_focus_owner()
+		check(f != null and m.is_ancestor_of(f), "stash: after the box closes the controller is back in the list (%s)" % f)
 	# a weapon comes out one at a time
 	GameState.add_to_stash("kitchen_knife", 2)
 	var wc := GameState.stash_count("kitchen_knife")
@@ -436,6 +609,7 @@ func run() -> void:
 	await _roof_fade()
 	await _collision_and_fade()
 	await _stash_take()
+	await _focus_audit()
 	# quick use takes the item you picked, not just what you need most
 	var qp: Node = game.local_player
 	var pk: Dictionary = qp.state()["pack"]

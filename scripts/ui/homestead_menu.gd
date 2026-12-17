@@ -72,6 +72,56 @@ func _bonus_text(b: Dictionary) -> String:
 	return ", ".join(parts)
 
 
+## What one point of each bonus means, in plain words. %s is the amount.
+const REWARD := {
+	"beds": "%s more beds: room for more survivors to live here",
+	"warmth": "%s warmth: less firewood burned each day",
+	"storage": "%s more storage space",
+	"defense": "%s defense: fewer of the dead get through at night",
+	"wall_hp": "%s wall strength: the walls hold longer in a raid",
+	"guard_slots": "%s guard posts: a survivor on guard shoots at the dead at night",
+	"water_per_day": "%s water every day",
+	"food_per_day": "%s fresh food every day in the warm months",
+	"preserve_per_day": "preserves %s fresh food a day so it lasts the winter",
+	"firewood_per_day": "%s firewood every day",
+	"wood_per_day": "%s wood every day",
+	"parts_per_day": "%s parts every day",
+	"ammo_per_day": "%s ammo every day",
+	"heal_per_day": "%s healing a day for injured survivors",
+	"morale": "%s morale: survivors are happier and work better",
+	"repair": "repairs weapons (level %s)",
+	"craft_tier": "workshop level %s",
+	"winter_growing": "keeps %s of the garden growing under snow",
+	"searchlight": "a searchlight lights up night raids",
+}
+
+
+## The plain-words rewards for going from one level's bonuses to the next's.
+func _reward_lines(cur: Dictionary, nxt: Dictionary) -> Array:
+	var out := []
+	for k in nxt.keys():
+		var gain := float(nxt[k]) - float(cur.get(k, 0))
+		if gain <= 0.0:
+			continue
+		var amt := ""
+		if k == "winter_growing":
+			amt = "%d%%" % int(round(gain * 100.0))
+		elif k in ["repair", "craft_tier"]:
+			amt = str(int(nxt[k]))
+		else:
+			amt = "+%s" % (str(int(gain)) if is_equal_approx(gain, roundf(gain)) else "%.1f" % gain)
+		var phrase: String = REWARD.get(k, k + " %s")
+		out.append(phrase % amt if "%s" in phrase else phrase)
+	if float(nxt.get("craft_tier", 0)) > float(cur.get("craft_tier", 0)):
+		var unlocks := []
+		for r in GameState.recipes():
+			if int(r[3]) > int(cur.get("craft_tier", 0)) and int(r[3]) <= int(nxt["craft_tier"]):
+				unlocks.append(Content.item_name(r[0]))
+		if not unlocks.is_empty():
+			out.append("unlocks crafting: " + ", ".join(unlocks))
+	return out
+
+
 func _buildings(box: VBoxContainer) -> void:
 	UIKit.clear(box)
 	for b in Content.list("buildings"):
@@ -81,7 +131,7 @@ func _buildings(box: VBoxContainer) -> void:
 		var cur := GameState.building_level_def(id, lvl)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
-		var name_l := UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n[color=#a09478]%s[/color]" % [b.get("name", id), cur.get("name", "Not built") if lvl > 0 else "Not built"])
+		var name_l := UIKit.rich("[b][color=#c9a45c]%s[/color][/b]\n[color=#a09478]%s[/color]" % [b.get("name", id), cur.get("name", "Not built")])
 		name_l.custom_minimum_size = Vector2(300, 0)
 		name_l.add_theme_font_size_override("normal_font_size", 22)
 		name_l.add_theme_font_size_override("bold_font_size", 24)
@@ -89,6 +139,14 @@ func _buildings(box: VBoxContainer) -> void:
 		var right := VBoxContainer.new()
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(right)
+		var about := UIKit.label(b.get("desc", ""), 17, UIKit.MUTED)
+		about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		right.add_child(about)
+		var now_l := _reward_lines({}, cur.get("bonus", {}))
+		if not now_l.is_empty():
+			var nl := UIKit.rich("[color=#a09478]Now gives you:[/color] " + "; ".join(now_l))
+			nl.add_theme_font_size_override("normal_font_size", 17)
+			right.add_child(nl)
 		if int(st["target"]) > lvl:
 			var pb := UIKit.bar(UIKit.GOLD, float(st["hours"]))
 			pb.value = float(st["progress"])
@@ -105,7 +163,13 @@ func _buildings(box: VBoxContainer) -> void:
 					Audio.sfx("hammer")
 				var btn := UIKit.button("%s %s  ·  %d h" % ["Upgrade to" if lvl > 0 else "Build", nxt.get("name", ""), int(nxt.get("hours", 0))], do_build, 520)
 				btn.disabled = not GameState.can_afford(nxt.get("cost", {}))
-				UIKit.speak_on_focus(btn, b.get("desc", ""))
+				var gets := _reward_lines(cur.get("bonus", {}), nxt.get("bonus", {}))
+				var reward_txt := "[color=#c9a45c][b]Reward:[/b][/color] " + ("; ".join(gets) if not gets.is_empty() else "a sturdier building")
+				var rl := UIKit.rich(reward_txt)
+				rl.add_theme_font_size_override("normal_font_size", 19)
+				rl.add_theme_font_size_override("bold_font_size", 19)
+				UIKit.speak_on_focus(btn, b.get("desc", "") + " Reward: " + "; ".join(gets) + ".")
+				right.add_child(rl)
 				right.add_child(btn)
 				right.add_child(UIKit.cost_row(nxt.get("cost", {})))
 		box.add_child(row)

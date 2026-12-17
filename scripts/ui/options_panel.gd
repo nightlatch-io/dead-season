@@ -104,7 +104,7 @@ func _choice(box: VBoxContainer, label: String, key: String, items: Array, note 
 	var sel := OptSelector.new().setup(items, idx_of.call())
 	sel.value_changed.connect(func(i):
 		Settings.set_val(key, items[i] if as_string else i)
-		if key != "preset":
+		if key not in ["preset", "units"]:
 			Settings.data["preset"] = "Custom")
 	_refreshers.append(func(): if is_instance_valid(sel): sel.set_index_silent(idx_of.call()))
 	_row(box, label, sel, note)
@@ -227,6 +227,7 @@ func _controls(box: VBoxContainer) -> void:
 
 
 func _gameplay(box: VBoxContainer) -> void:
+	_choice(box, "Units", "units", ["US (lb, ft)", "Metric (kg, m)"], "weights and distances")
 	_toggle(box, "Autosave", "autosave", "dawn, arriving home, entering a district")
 	_toggle(box, "Show control hints", "show_hints")
 	_toggle(box, "Photo textures", "photo_textures", "next area")
