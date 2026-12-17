@@ -369,6 +369,7 @@ func _interactable(d: Dictionary) -> void:
 			var sp := Props.sign_post({"text": d.get("label", "Road")})
 			it.add_child(sp)
 			Props.box(it, Vector3(1.2, 0.8, 2.0), Vector3(1.6, 0.6, 0), Mats.old_wood())
+			Props.col_box(Props.body(it), Vector3(1.4, 1.2, 2.2), Vector3(1.6, 0.6, 0))
 			Props.cyl(it, 0.45, 0.45, 0.1, Vector3(1.0, 0.45, 0.8), Mats.old_wood(), Vector3(0, 0, 90), 10)
 			Props.cyl(it, 0.45, 0.45, 0.1, Vector3(1.0, 0.45, -0.8), Mats.old_wood(), Vector3(0, 0, 90), 10)
 			var lamp := OmniLight3D.new()

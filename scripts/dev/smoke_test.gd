@@ -125,7 +125,7 @@ func _mouse_controls() -> void:
 	if p.click_mover == null:
 		return
 	var start: Vector3 = p.global_position
-	var goal := start + Vector3(6, 0, 4)
+	var goal := start + Vector3(-6, 0, -4)   # clear ground (the road cart sits to the east)
 	p.click_mover._click(goal)
 	await wait(3.0)
 	var d: float = Vector2(p.global_position.x - goal.x, p.global_position.z - goal.z).length()

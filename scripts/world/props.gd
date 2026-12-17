@@ -1096,6 +1096,8 @@ static func sign_post(d: Dictionary) -> Node3D:
 	cyl(root, 0.07, 0.08, 2.4, Vector3(0, 1.2, 0), Mats.old_wood())
 	box(root, Vector3(2.4, 1.0, 0.08), Vector3(0, 2.0, 0), Mats.wood(Color(0.32, 0.26, 0.18)), Vector3(0, 0, randf_range(-4, 4)))
 	label3d(root, str(d.get("text", "")), Vector3(0, 2.0, 0.06), 34, Color(0.88, 0.85, 0.75))
+	# the post is solid (the board is overhead, so only the post blocks)
+	col_cyl(body(root), 0.2, 2.4, Vector3(0, 1.2, 0))
 	return root
 
 

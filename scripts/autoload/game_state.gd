@@ -61,7 +61,7 @@ func new_game(start_survivor: String) -> void:
 	var cal := Content.calendar()
 	day = 1
 	minute = float(cal["start_hour"]) * 60.0
-	stash = {"canned_beans": 6, "bottled_water": 8, "wood": 18, "cloth": 4, "scrap": 6, "firewood": 10, "bandage": 3, "seeds": 2, "pistol_ammo": 12}
+	stash = {"canned_beans": 6, "bottled_water": 8, "wood": 40, "cloth": 8, "scrap": 6, "firewood": 10, "bandage": 3, "seeds": 2, "pistol_ammo": 12}
 	fresh = [{"item": "fresh_produce", "count": 4, "expires": 6}]
 	buildings.clear()
 	for b in Content.list("buildings"):
@@ -1277,6 +1277,13 @@ func from_dict(d: Dictionary, as_client := false) -> void:
 	quests = d.get("quests", {})
 	areas = d.get("areas", {})
 	flags = d.get("flags", {})
+	# older saves: if the wall isn't up yet, top the stash up once so it can
+	# be started right away (new games start with enough)
+	if not as_client and not flags.get("wall_kit", false):
+		flags["wall_kit"] = true
+		if buildings.has("palisade") and int(buildings["palisade"]["level"]) == 0 and int(buildings["palisade"]["target"]) == 0:
+			stash["wood"] = maxi(int(stash.get("wood", 0)), 30)
+			stash["cloth"] = maxi(int(stash.get("cloth", 0)), 5)
 	stats = d.get("stats", stats)
 	wall_hp = float(d.get("wall_hp", 0))
 	current_area = str(d.get("current_area", "homestead"))
