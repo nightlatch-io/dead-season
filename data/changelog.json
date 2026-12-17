@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.3.10",
+  "build": 15,
+  "notes": [
+   "Your character is never hidden: buildings, trees and walls in the way fade out",
+   "No more lag spike on the first hit",
+   "Zombies are shoved a little when hit, not launched, and stop at walls",
+   "Being well fed and watered slowly heals you, using some food and water",
+   "The update screen's list of changes scrolls",
+   "Planning table Survivors tab reads correctly"
+  ]
+ },
+ {
   "version": "0.3.9",
   "build": 14,
   "notes": [
