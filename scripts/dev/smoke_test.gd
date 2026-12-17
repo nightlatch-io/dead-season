@@ -185,6 +185,21 @@ func run() -> void:
 	await _game_focus()
 	await _mouse_controls()
 	await _roof_fade()
+	# every key and mouse button does one job
+	var used := {}
+	for act in ["attack", "aim", "interact", "dodge", "reload", "inventory", "weapon_next", "weapon_prev", "sprint", "sprint_hold",
+			"flashlight", "quick_use", "zoom_in", "zoom_out", "pause", "journal", "map", "narrate"]:
+		for ev in InputMap.action_get_events(act):
+			if ev is InputEventKey or ev is InputEventMouseButton:
+				var k := ev.as_text()
+				if used.has(k):
+					check(false, "%s is bound to both %s and %s" % [k, used[k], act])
+				used[k] = act
+	var wd := false
+	for ev in InputMap.action_get_events("zoom_out"):
+		wd = wd or (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_WHEEL_DOWN)
+	check(wd, "mouse wheel down zooms out")
+	check(used.size() > 20, "no key or mouse button is bound twice (%d checked)" % used.size())
 	for f in ["capsule", "wide", "hero", "logo", "icon"]:
 		check(FileAccess.get_file_as_bytes("res://assets/steam/%s.png" % f).size() > 1000, "Steam artwork %s ships with the game" % f)
 	await _tutorial_flow()

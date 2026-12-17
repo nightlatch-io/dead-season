@@ -269,7 +269,7 @@ const PAD_GLYPHS := {"interact": "A", "dodge": "B", "reload": "X", "inventory": 
 	"quick_use": "D-Pad Left", "zoom_in": "D-Pad Up", "zoom_out": "D-Pad Down", "narrate": "R3", "ui_accept": "A", "ui_cancel": "B",
 	"tab_next": "RB", "tab_prev": "LB", "ui_alt": "X", "ui_alt2": "Y", "map": "View"}
 const KEY_GLYPHS := {"interact": "E", "dodge": "Space", "reload": "R", "inventory": "Tab", "attack": "LMB", "aim": "RMB",
-	"weapon_next": "2 / Wheel", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Caps Lock", "flashlight": "F",
+	"weapon_next": "2", "weapon_prev": "1", "pause": "Esc", "journal": "J", "sprint": "Caps Lock", "flashlight": "F",
 	"quick_use": "Q", "zoom_in": "Wheel Up", "zoom_out": "Wheel Down", "narrate": "N", "ui_accept": "Enter", "ui_cancel": "Esc",
 	"tab_next": "E", "tab_prev": "Q", "ui_alt": "X", "ui_alt2": "Y", "map": "M"}
 
@@ -357,14 +357,14 @@ func _setup_input() -> void:
 	_ensure("dodge"); _add_key("dodge", [KEY_SPACE]); _add_pad("dodge", JOY_BUTTON_B)
 	_ensure("reload"); _add_key("reload", [KEY_R]); _add_pad("reload", JOY_BUTTON_X)
 	_ensure("inventory"); _add_key("inventory", [KEY_TAB, KEY_I]); _add_pad("inventory", JOY_BUTTON_Y)
-	_ensure("weapon_next"); _add_key("weapon_next", [KEY_2]); _add_mouse("weapon_next", MOUSE_BUTTON_WHEEL_DOWN); _add_pad("weapon_next", JOY_BUTTON_RIGHT_SHOULDER)
+	_ensure("weapon_next"); _add_key("weapon_next", [KEY_2]); _add_pad("weapon_next", JOY_BUTTON_RIGHT_SHOULDER)
 	_ensure("weapon_prev"); _add_key("weapon_prev", [KEY_1]); _add_pad("weapon_prev", JOY_BUTTON_LEFT_SHOULDER)
 	_ensure("sprint"); _add_key("sprint", [KEY_CAPSLOCK]); _add_pad("sprint", JOY_BUTTON_LEFT_STICK)  # toggle run
 	_ensure("sprint_hold"); _add_key("sprint_hold", [KEY_SHIFT])  # hold to run (keyboard)
 	_ensure("flashlight"); _add_key("flashlight", [KEY_F]); _add_pad("flashlight", JOY_BUTTON_DPAD_RIGHT)
 	_ensure("quick_use"); _add_key("quick_use", [KEY_Q]); _add_pad("quick_use", JOY_BUTTON_DPAD_LEFT)
 	_ensure("zoom_in"); _add_key("zoom_in", [KEY_EQUAL, KEY_KP_ADD]); _add_mouse("zoom_in", MOUSE_BUTTON_WHEEL_UP); _add_pad("zoom_in", JOY_BUTTON_DPAD_UP)
-	_ensure("zoom_out"); _add_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT]); _add_pad("zoom_out", JOY_BUTTON_DPAD_DOWN)
+	_ensure("zoom_out"); _add_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT]); _add_mouse("zoom_out", MOUSE_BUTTON_WHEEL_DOWN); _add_pad("zoom_out", JOY_BUTTON_DPAD_DOWN)
 	_ensure("pause"); _add_key("pause", [KEY_ESCAPE, KEY_P]); _add_pad("pause", JOY_BUTTON_START)
 	_ensure("journal"); _add_key("journal", [KEY_J]); _add_pad("journal", JOY_BUTTON_BACK)
 	_ensure("map"); _add_key("map", [KEY_M])
