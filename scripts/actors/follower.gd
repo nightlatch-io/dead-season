@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## A homestead survivor who came along on a scavenging run. Follows the
 ## leader, fights what gets close using their own weapon affinities.
 
+var plate: Node3D
 var survivor_id := ""
 var sdef: Dictionary = {}
 var game: Node
@@ -42,7 +43,7 @@ func setup(p_game: Node, sid: String, p_leader: Node3D, host: bool, slot: int) -
 	rig.build(sdef.get("colors", {}), false, 1.0, hash(sid), sdef.get("look", {}))
 	var w := weapon()
 	rig.set_weapon(w.get("model", "none"), w.has("ammo"))
-	Props.tag_label(self, sdef.get("name", sid), Vector3(0, 2.35, 0), 36)
+	plate = Props.nameplate(self, str(sdef.get("name", sid)).split(" ")[0], Vector3(0, 2.3, 0))
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(1.0, 0.7, 0.4)
 	lamp.omni_range = 5.0
@@ -70,6 +71,10 @@ func is_dead() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if plate:
+		var st: Dictionary = GameState.roster.get(survivor_id, {})
+		Props.plate_hp(plate, float(st.get("hp", 100)) / maxf(1.0, float(Content.get_entry("survivors", survivor_id).get("health", 100))))
+		plate.visible = not dead
 	if dead:
 		return
 	if not is_host:
@@ -102,8 +107,7 @@ func _physics_process(delta: float) -> void:
 			dest = goal
 		if global_position.distance_to(leader.global_position) > 30.0:
 			global_position = goal  # catch up if left far behind
-	var dir := dest - global_position
-	dir.y = 0
+	var dir := _path_dir(dest, delta)
 	if dir.length() > 0.5:
 		var far := dir.length() > 6.0
 		velocity.x = dir.normalized().x * spd * (1.4 if far else 1.0)
@@ -118,6 +122,58 @@ func _physics_process(delta: float) -> void:
 	velocity.y = 0 if is_on_floor() else velocity.y - 20 * delta
 	move_and_slide()
 	rig.animate(delta, Vector2(velocity.x, velocity.z).length() / 4.3)
+
+
+var _agent: NavigationAgent3D
+var _repath_t := 0.0
+var _stuck_t := 0.0
+var _last_pos := Vector3.ZERO
+
+
+## Walk around walls instead of into them: steer toward the next point of a
+## navmesh path to dest. Returns the full remaining offset (for its length)
+## pointed along the path. If a follower makes no progress for a while it
+## steps back beside its leader instead of staying stuck in a building.
+func _path_dir(dest: Vector3, delta: float) -> Vector3:
+	var flat := dest - global_position
+	flat.y = 0
+	if flat.length() <= 0.5:
+		_stuck_t = 0.0
+		return flat
+	var next := dest
+	if game and game.get("nav_ready"):
+		if _agent == null:
+			_agent = NavigationAgent3D.new()
+			_agent.path_desired_distance = 0.8
+			_agent.target_desired_distance = 0.6
+			_agent.radius = 0.4
+			_agent.avoidance_enabled = false
+			add_child(_agent)
+		_repath_t -= delta
+		if _repath_t <= 0.0:
+			_repath_t = 0.35
+			_agent.target_position = dest
+		if not _agent.is_navigation_finished():
+			next = _agent.get_next_path_position()
+	# stuck: far from where it wants to be and hardly moving
+	var moved := Vector2(global_position.x - _last_pos.x, global_position.z - _last_pos.z).length()
+	_last_pos = global_position
+	if flat.length() > 3.0 and moved < 0.6 * delta:
+		_stuck_t += delta
+	else:
+		_stuck_t = maxf(0.0, _stuck_t - delta * 2.0)
+	if _stuck_t > 2.5 and leader and is_instance_valid(leader):
+		_stuck_t = 0.0
+		var spot: Vector3 = leader.global_position - leader.global_transform.basis.z * 1.5
+		if game and game.get("nav_ready") and _agent:
+			spot = NavigationServer3D.map_get_closest_point(_agent.get_navigation_map(), spot)
+		global_position = spot
+		return Vector3.ZERO
+	var dir := next - global_position
+	dir.y = 0
+	if dir.length() < 0.05:
+		return flat
+	return dir.normalized() * flat.length()
 
 
 func _attack(target: Node3D, w: Dictionary) -> void:

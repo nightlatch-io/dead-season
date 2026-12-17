@@ -3,8 +3,10 @@ extends GameMenu
 ## The planning table: upgrade buildings, assign survivors to jobs, switch
 ## who you play as, craft at the workshop, repair the walls.
 
-const JOBS := ["idle", "build", "farm", "guard", "expedition", "rest"]
+const JOBS := ["idle", "build", "farm", "timber", "scavenge", "guard", "expedition", "rest"]
 const JOB_DESC := {"idle": "Chops wood, keeps house", "build": "Speeds construction", "farm": "Boosts the garden",
+	"timber": "Fells trees past the fields: wood and firewood each day",
+	"scavenge": "Spends the day in an explored district and brings back supplies (can get hurt)",
 	"guard": "Shoots from the watchtower at night", "expedition": "Comes with you on the road (max 2)", "rest": "Recovers faster"}
 
 var pages: Dictionary = {}

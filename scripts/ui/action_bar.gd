@@ -15,7 +15,7 @@ var _pad_shown := -1
 const SLOTS := [
 	["pack", "pack", "Pack", "Your pack: items, weapons and your survivor", "inventory", "_pack"],
 	["weapon", "", "Weapon", "Equipped weapon. Click to switch to the next one", "weapon_next", "_weapon"],
-	["quick", "medkit", "Use", "Quick use: the item you picked in the pack (Y there), or whatever you need most", "quick_use", "_quick"],
+	["quick", "medkit", "Use", "Quick use: the item you picked in the pack (Y there); otherwise first aid when you're hurt", "quick_use", "_quick"],
 	["light", "flashlight", "Light", "Flashlight on or off", "flashlight", "_light"],
 	["map", "area_map", "Map", "Map of this area", "map", "_map"],
 	["journal", "journal", "Journal", "Journal: tasks, seasons, the town and your people", "journal", "_journal"],
@@ -125,7 +125,69 @@ func _ready() -> void:
 		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(name_l)
 		_slots[s[0]] = {"btn": b, "key": k, "icon": ic, "count": n, "name": name_l, "action": s[4], "tip": s[3]}
+	_rings[0] = _ring(row, "hunger", 0)
+	_rings[1] = _ring(row, "thirst", -1)
 	_refresh()
+
+
+# ------------------------------------------------------------- need rings
+# Small hunger (left) and thirst (right) rings at the ends of the bar: they
+# fill and change colour with the need; click one to eat or drink the best
+# food or drink in your pack.
+var _rings := [null, null]
+const RING_COL := {"hunger": Color(0.9, 0.62, 0.3), "thirst": Color(0.4, 0.7, 0.95)}
+
+
+func _ring(row: HBoxContainer, need: String, at: int) -> Button:
+	var b := Button.new()
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(60, SLOT + 18)
+	b.set_meta("need", need)
+	b.set_meta("v", 100.0)
+	b.tooltip_text = "Hunger: click to eat the best food in your pack" if need == "hunger" else "Thirst: click to drink the best drink in your pack"
+	b.pressed.connect(func():
+		var p := _player()
+		if p == null:
+			return
+		if not p.consume_best(need):
+			GameState.notify.emit("No food in your pack." if need == "hunger" else "Nothing to drink in your pack.", "warn")
+		_refresh())
+	b.mouse_entered.connect(func(): Audio.ui("ui_move"))
+	var ic := TextureRect.new()
+	ic.name = "Icon"
+	ic.texture = UIKit.icon("food" if need == "hunger" else "water")
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size = Vector2(26, 26)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(ic)
+	b.draw.connect(func(): _draw_ring(b))
+	row.add_child(b)
+	if at == 0:
+		row.move_child(b, 0)
+	return b
+
+
+func _draw_ring(b: Button) -> void:
+	var need: String = b.get_meta("need")
+	var v: float = clampf(float(b.get_meta("v")) / 100.0, 0.0, 1.0)
+	var c := Vector2(b.size.x / 2, SLOT / 2 + 2)
+	var r := 21.0
+	var col: Color = RING_COL[need] if v > 0.3 else Color(0.95, 0.3, 0.25)
+	b.draw_circle(c, r + 5, Color(0.04, 0.04, 0.04, 0.8))
+	b.draw_arc(c, r, 0, TAU, 40, Color(1, 1, 1, 0.12), 6.0, true)
+	if v > 0.0:
+		b.draw_arc(c, r, -PI / 2, -PI / 2 + TAU * v, 40, col, 6.0, true)
+	var ic: TextureRect = b.get_node_or_null("Icon")
+	if ic:
+		ic.position = c - Vector2(13, 13)
+		ic.self_modulate = col.lightened(0.35)
+	var f := get_theme_default_font()
+	var label := "%d%%" % roundi(v * 100.0)
+	var tw := f.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 15).x
+	b.draw_string_outline(f, Vector2(c.x - tw / 2, SLOT + 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.9))
+	b.draw_string(f, Vector2(c.x - tw / 2, SLOT + 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.96, 0.92, 0.84))
 
 
 func _process(delta: float) -> void:
@@ -159,6 +221,12 @@ func _refresh() -> void:
 	qs["count"].text = str(int(p.state().get("pack", {}).get(q, 0))) if q != "" else ""
 	qs["name"].text = str(Content.item_name(q)).get_slice(" ", 0) if q != "" else "Use"
 	_slots["light"]["icon"].self_modulate = TINT["light"] if p.light_on else Color(0.62, 0.6, 0.56)
+	for rb in _rings:
+		if rb:
+			var nv := float(p.state().get(rb.get_meta("need"), 100))
+			if absf(nv - float(rb.get_meta("v"))) > 0.2:
+				rb.set_meta("v", nv)
+				rb.queue_redraw()
 
 
 func _player() -> Node:

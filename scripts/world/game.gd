@@ -571,8 +571,16 @@ func _guard_shot() -> void:
 
 func _on_dusk_warning() -> void:
 	Audio.sfx("bell", -2, 0.0)
+	# early game: say clearly when the wall isn't built yet and how long is left
+	var wall_warn := GameState.wall_warning_text()
+	if wall_warn != "":
+		GameState.notify.emit(wall_warn, "danger")
 	if area_def.get("kind") != "homestead":
 		hud.banner("DUSK APPROACHES", "The bell tolls. Get everyone home before dark.", 6.0, true)
+		if wall_warn != "":
+			Narrator.say(wall_warn)
+	elif wall_warn != "":
+		hud.banner("DUSK APPROACHES", wall_warn, 7.0, true)
 	else:
 		hud.banner("DUSK APPROACHES", "Close the gate. Man the walls.", 5.0)
 
@@ -833,6 +841,12 @@ func container_closed(cid: String, left: Dictionary, took: Dictionary) -> void:
 		if it:
 			it.remove_meta("left_items") if it.has_meta("left_items") else null
 			it.set_used(true)
+			if str(it.data.get("kind", "")) == "bag":
+				# an emptied bag is just gone
+				builder.interactables.erase(cid)
+				var tw := it.create_tween()
+				tw.tween_property(it, "scale", Vector3(0.05, 0.05, 0.05), 0.35)
+				tw.tween_callback(it.queue_free)
 	else:
 		st["left"][cid] = left.duplicate()
 		if it:
@@ -1012,7 +1026,7 @@ func on_net_event(kind: String, data: Dictionary) -> void:
 		"reclaimed":
 			hud.banner("DISTRICT RECLAIMED", Content.get_entry("areas", data.get("area", "")).get("name", ""), 6.0)
 		"breach":
-			hud.banner("BREACH!", "The palisade is down. Hold the farmhouse.", 4.0)
+			hud.banner("BREACH!", "The wall is down. Hold the farmhouse.", 4.0)
 
 
 func on_local_survivor_updated() -> void:

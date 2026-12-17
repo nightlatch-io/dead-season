@@ -386,7 +386,7 @@ func _interactable(d: Dictionary) -> void:
 			var sd := Content.get_entry("survivors", d.get("survivor", ""))
 			rig.build(sd.get("colors", {}), false, 1.0, hash(d.get("survivor", "")), sd.get("look", {}))
 			it.set_meta("rig", rig)
-			Props.tag_label(it, "HELP!", Vector3(0, 2.6, 0), 56)
+			Props.tag_label(it, "HELP!", Vector3(0, 2.5, 0), 40)
 		"nest":
 			var n := Props.nest()
 			it.add_child(n)

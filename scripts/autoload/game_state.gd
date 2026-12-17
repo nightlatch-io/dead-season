@@ -431,8 +431,8 @@ func damage_walls(amount: float) -> void:
 	var was := wall_hp
 	wall_hp = max(0.0, wall_hp - amount)
 	if was > 0.0 and wall_hp <= 0.0:
-		notify.emit("The palisade has been breached!", "danger")
-		Narrator.say("The palisade has been breached!")
+		notify.emit("The wall has been breached!", "danger")
+		Narrator.say("The wall has been breached!")
 		Net.broadcast_event("breach", {})
 	buildings_changed.emit()
 	mark_dirty()
@@ -754,6 +754,9 @@ func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionar
 	if not raid_resolved:
 		var r := resolve_raid_offscreen(defenders_present)
 		lines.append_array(r)
+	var wall_warn := wall_warning_text()
+	if wall_warn != "":
+		lines.append(wall_warn)
 
 	# --- production
 	var water := int(bonus("water_per_day"))
@@ -786,6 +789,14 @@ func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionar
 	var wood := int(bonus("wood_per_day"))
 	if wood > 0:
 		add_to_stash("wood", wood)
+	# --- timber crews fell trees out past the fields
+	var fellers := _count_job("timber")
+	if fellers > 0:
+		add_to_stash("wood", 2 * fellers)
+		add_to_stash("firewood", fellers)
+		lines.append("Timber crew: +%d wood, +%d firewood" % [2 * fellers, fellers])
+	# --- scavengers work the explored districts on their own
+	lines.append_array(_scavenge_runs())
 	var parts := int(bonus("parts_per_day"))
 	for id in roster.keys():
 		if roster[id]["alive"]:
@@ -883,6 +894,43 @@ func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionar
 	return report
 
 
+## Survivors on the "scavenge" job spend the day in a district you've
+## explored and come back with what they found; sometimes hurt, rarely not
+## at all when the district is dangerous.
+func _scavenge_runs() -> Array[String]:
+	var out: Array[String] = []
+	var places: Array = []
+	for a in districts():
+		if area_state(a["id"])["visited"]:
+			places.append(a)
+	for id in roster.keys():
+		var r: Dictionary = roster[id]
+		if not r["alive"] or r["job"] != "scavenge":
+			continue
+		var nm: String = str(Content.get_entry("survivors", id).get("name", id)).split(" ")[0]
+		if places.is_empty():
+			out.append("%s found no explored district to scavenge (explore one first)" % nm)
+			continue
+		var a: Dictionary = places[randi() % places.size()]
+		var danger := float(a.get("danger", 1.0))
+		var got: Array[String] = []
+		for it in a.get("yields", {"scrap": 1}).keys():
+			var n := int(a["yields"][it]) + (1 if randf() < 0.5 else 0)
+			if n > 0:
+				add_to_stash(it, n)
+				got.append("%d %s" % [n, Content.item_name(it)])
+		if randf() < 0.5:
+			add_to_stash("canned_beans", 1)
+			got.append("1 %s" % Content.item_name("canned_beans"))
+		var line := "%s scavenged %s: %s" % [nm, a.get("name", a["id"]), ", ".join(got)]
+		if randf() < 0.12 * danger:
+			var sd := Content.get_entry("survivors", id)
+			r["hp"] = maxf(float(sd.get("health", 100)) * 0.3, float(r.get("hp", 100)) - 25.0)
+			line += " (came back hurt)"
+		out.append(line)
+	return out
+
+
 func _count_job(job: String) -> int:
 	var n := 0
 	for id in roster.keys():
@@ -915,16 +963,67 @@ func _consume_category(cat: String, n: int) -> int:
 	return got
 
 
+# Early-game grace: raids start as a few stragglers and reach full strength
+# only after RAID_GRACE_NIGHTS nights, so a player who explores first isn't
+# overrun on night one.
+const RAID_GRACE_NIGHTS := 3
+
+
+## The night we are in (or just came out of): evening of day N and the
+## following early morning both count as night N.
+func raid_night() -> int:
+	return day if hour() >= 12.0 else maxi(1, day - 1)
+
+
+## 0.25 on night 1, 0.5 on night 2, 0.75 on night 3, full strength after.
+func raid_grace_mult() -> float:
+	return clampf(float(raid_night()) / float(RAID_GRACE_NIGHTS + 1), 0.25, 1.0)
+
+
+## Nights left before raids reach full strength (0 once they have).
+func raid_grace_nights_left() -> int:
+	return maxi(0, RAID_GRACE_NIGHTS + 1 - raid_night())
+
+
+## With no wall up, the survivors drag carts, furniture and fence posts across
+## the gaps each night: a weak but real defense.
+func makeshift_barricade_defense() -> float:
+	if max_wall_hp() > 0.0 and wall_hp > 0.0:
+		return 0.0
+	return 4.0 + 3.0 * float(living_survivors().size())
+
+
+## A short warning while the wall isn't built yet ("" once it is).
+func wall_warning_text() -> String:
+	if building_level("palisade") > 0:
+		return ""
+	var b: Dictionary = buildings.get("palisade", {})
+	if int(b.get("target", 0)) > 0:
+		return "The wall is still going up. The survivors are holding the gaps with makeshift barricades."
+	var left := raid_grace_nights_left()
+	if left > 1:
+		return "No wall yet! The dead grow bolder each night: build the wall at the homestead. Full-strength raids in %d nights." % left
+	if left == 1:
+		return "No wall yet! After tonight the raids come at full strength. Build the wall at the homestead now."
+	return "No wall! Only makeshift barricades stand between the dead and the farmhouse. Build the wall."
+
+
 func raid_threat() -> float:
 	var hp: Dictionary = Content.get_entry("areas", "homestead").get("night_raid", {})
-	return (float(hp.get("base", 6)) + day * float(hp.get("per_day", 1.0))) * float(season().get("night_horde_mult", 1.0))
+	return (float(hp.get("base", 6)) + day * float(hp.get("per_day", 1.0))) * float(season().get("night_horde_mult", 1.0)) * raid_grace_mult()
 
 
 func resolve_raid_offscreen(defenders_present := 0) -> Array:
 	var lines: Array = []
 	var threat := raid_threat() * 3.0
-	var defense := defense_rating() + defenders_present * 10.0
+	var barricade := makeshift_barricade_defense()
+	var defense := defense_rating() + defenders_present * 10.0 + barricade
 	var outcome := defense - threat * randf_range(0.7, 1.2)
+	if raid_night() <= 1:
+		# the first night only brings stragglers: never a loss
+		outcome = maxf(outcome, 0.0)
+	if barricade > 0.0:
+		lines.append("With no standing wall, the survivors barricaded the farmhouse with whatever they could find.")
 	if outcome >= 0:
 		lines.append("The night raid broke against our defenses (threat %d vs defense %d)." % [int(threat), int(defense)])
 		if max_wall_hp() > 0:

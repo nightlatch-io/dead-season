@@ -51,7 +51,32 @@ func build() -> void:
 	crew_box.add_theme_constant_override("separation", 12)
 	body.add_child(crew_box)
 	_crew()
-	body.add_child(UIKit.button("Stay home", close))
+	var stay := UIKit.button("Stay home", close)
+	body.add_child(stay)
+	_wire_focus(stay)
+
+
+## The crew cards sit in a row under the district list: make left/right walk
+## the row (wrapping), up go back to the districts and down to "Stay home",
+## so every survivor can be reached with a controller or the keyboard.
+func _wire_focus(stay: Control) -> void:
+	var cards: Array = _cards.values()
+	if cards.is_empty():
+		return
+	var last_district: Control = null
+	for c in body.get_children():
+		if c is Button and c != stay and not c.disabled:
+			last_district = c
+	for i in cards.size():
+		var b: Button = cards[i]
+		b.focus_neighbor_left = b.get_path_to(cards[(i - 1 + cards.size()) % cards.size()])
+		b.focus_neighbor_right = b.get_path_to(cards[(i + 1) % cards.size()])
+		b.focus_neighbor_bottom = b.get_path_to(stay)
+		if last_district:
+			b.focus_neighbor_top = b.get_path_to(last_district)
+	stay.focus_neighbor_top = stay.get_path_to(cards[0])
+	if last_district:
+		last_district.focus_neighbor_bottom = last_district.get_path_to(cards[0])
 
 
 const MAX_CREW := 2
@@ -115,7 +140,9 @@ func _refresh_crew(update_note := true) -> void:
 		var on: bool = sid in coming
 		b.set_pressed_no_signal(on)
 		var hp := int(round(100.0 * float(r.get("hp", 100)) / float(sd.get("health", 100))))
-		b.text = "%s\n%s\n%s" % [str(sd.get("name", sid)).split(" ")[0], "Health %d%%" % hp, "COMING" if on else "stays home"]
+		var job: String = r.get("job", "idle")
+		var home_txt := "stays home" if job in ["idle", "expedition"] else "at home: %s" % job
+		b.text = "%s\n%s\n%s" % [str(sd.get("name", sid)).split(" ")[0], "Health %d%%" % hp, "COMING" if on else home_txt]
 		b.modulate = Color.WHITE if on else Color(0.78, 0.78, 0.78)
 	if update_note:
 		crew_note.text = "%d of %d chosen" % [coming.size(), MAX_CREW]

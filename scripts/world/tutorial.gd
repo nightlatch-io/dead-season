@@ -26,6 +26,7 @@ var _done := false
 var _done_t := 0.0
 var _mouse_moved := 0.0
 var _panel: PanelContainer
+var _skip: RichTextLabel
 var _section: Label
 var _title: Label
 var _text: RichTextLabel
@@ -84,15 +85,17 @@ const S_END := 17
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var layer := CanvasLayer.new()
-	layer.layer = 15
+	layer.layer = 21   # above menus: the steps inside the pack must stay readable
 	add_child(layer)
-	_panel = UIKit.panel(Vector2(820, 0))
-	_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_panel.offset_left = -410
-	_panel.offset_right = 410
-	_panel.offset_bottom = -265
+	# left side, under the portrait and bars: clear of the survivor in the
+	# middle of the screen, the compass and the action bar
+	_panel = UIKit.panel(Vector2(470, 0))
+	_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_panel.offset_left = 20
+	_panel.offset_right = 490
+	_panel.offset_top = 150
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_panel)
 	var vb := VBoxContainer.new()
@@ -114,6 +117,12 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("normal_font_size", 24)
 	_text.add_theme_font_size_override("bold_font_size", 24)
 	vb.add_child(_text)
+	# make skipping obvious (it lives in the game menu)
+	_skip = UIKit.rich("")
+	_skip.fit_content = true
+	_skip.add_theme_font_size_override("normal_font_size", 17)
+	_skip.add_theme_color_override("default_color", UIKit.MUTED)
+	vb.add_child(_skip)
 	_panel.modulate.a = 0.0
 	# the day doesn't move on while you learn
 	GameState.clock_frozen = true
@@ -147,6 +156,7 @@ func _show(i: int) -> void:
 	_title.text = STEPS[i][1]
 	_dots.text = "%d / %d" % [i + 1, STEPS.size()]
 	_text.text = _fill(_line(i))
+	_skip.text = UIKit.prompts("Already know how to play? {pause} then Skip Tutorial.", 26)
 	var tw := _panel.create_tween()
 	_panel.modulate.a = 0.3
 	tw.tween_property(_panel, "modulate:a", 1.0, 0.4)
@@ -192,6 +202,17 @@ func _pack_total() -> int:
 
 func _process(delta: float) -> void:
 	_t += delta
+	# drawn above menus so pack steps stay readable, but out of the way of
+	# the big ones (game menu, options, map...) the tutorial doesn't talk about
+	var om = game.get("open_menu") if game else null
+	var menu_up: bool = om != null and is_instance_valid(om)
+	_panel.visible = not menu_up or om is InventoryMenu or str(om.get_script().resource_path).ends_with("loot_menu.gd")
+	# slimmer beside a pack or loot window so the two never overlap
+	var w := 370.0 if menu_up else 470.0
+	if _panel.custom_minimum_size.x != w:
+		_panel.custom_minimum_size.x = w
+		_panel.offset_right = 20.0 + w
+		_panel.reset_size()
 	if _marker and is_instance_valid(_marker):
 		_marker.rotate_y(delta * 1.5)
 	if _done:
@@ -411,6 +432,29 @@ func _drop_bag() -> void:
 		if str(id).begins_with("drop_"):
 			newest = game.builder.interactables[id]
 	_bag = newest
+
+
+## What the compass and the objective line at the top point at while the
+## tutorial runs: [text, Vector3 target or null].
+func objective() -> Array:
+	if step >= STEPS.size():
+		return ["", null]
+	var title: String = STEPS[step][1]
+	match step:
+		S_GOTO:
+			if _marker_pos != Vector3.INF:
+				return ["Walk to the light", _marker_pos]
+		S_SEARCH:
+			if _crate and is_instance_valid(_crate):
+				return ["Search the old crate", _crate.global_position]
+		S_LISTEN, S_WALKER:
+			if _zombie and is_instance_valid(_zombie) and _zombie.is_inside_tree():
+				return ["Deal with the walker", _zombie.global_position]
+			return ["Deal with the walker", _spot(WALKER_SPOT)]
+		S_LOOT:
+			if _bag and is_instance_valid(_bag):
+				return ["Pick up the bag", _bag.global_position]
+	return ["Tutorial: " + title, null]
 
 
 func finish() -> void:

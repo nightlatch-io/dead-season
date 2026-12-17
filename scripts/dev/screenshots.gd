@@ -278,6 +278,7 @@ func _tutorial_tour(main: Node) -> void:
 	await shot("t3_crate")
 	game.on_interact(t._crate, game.local_player)
 	await wait(4.0)
+	await shot("t3b_loot_window")
 	t._show(t.S_USE)
 	game.show_menu(InventoryMenu.new())
 	await wait(1.0)
@@ -302,4 +303,17 @@ func _tutorial_tour(main: Node) -> void:
 	game.show_menu(TravelMenu.new())
 	await wait(1.0)
 	await shot("t9_crew")
+	# nameplates: take Sam along to the outskirts
+	if game.open_menu and is_instance_valid(game.open_menu):
+		game.open_menu.queue_free()
+	await wait(0.5)
+	if game.tutorial and is_instance_valid(game.tutorial):
+		game.tutorial.finish()
+	GameState.roster["sam"]["job"] = "expedition"
+	GameState.roster["sam"]["hp"] = 60.0
+	game.travel_to("outskirts")
+	await wait(6.0)
+	game.cam_dist = 14.0
+	await wait(1.5)
+	await shot("t10_nameplate")
 	get_tree().quit()

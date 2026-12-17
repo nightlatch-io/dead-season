@@ -528,6 +528,9 @@ func _goal_target_for(o: Dictionary):
 
 func _refresh_goal() -> void:
 	var g := current_goal()
+	var tut = game.get("tutorial")
+	if tut and is_instance_valid(tut) and tut.is_processing():
+		g = tut.objective()
 	_goal_target = g[1]
 	minimap.objective_pos = _goal_target
 	var text: String = g[0]

@@ -4,13 +4,13 @@
    "id": "first_walls",
    "title": "A Ring of Timber",
    "auto_start": true,
-   "desc": "The farmhouse stands open to the fields. Gather wood and cloth, then raise a palisade before the dead find us.",
+   "desc": "The farmhouse stands open to the fields. Gather wood and cloth, then raise a wall before the dead find us.",
    "objectives": [
     {
      "type": "build",
      "building": "palisade",
      "level": 1,
-     "text": "Build the Timber Palisade"
+     "text": "Build the Timber Wall"
     }
    ],
    "rewards": {

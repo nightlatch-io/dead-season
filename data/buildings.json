@@ -53,7 +53,7 @@
   },
   {
    "id": "palisade",
-   "name": "Palisade Wall",
+   "name": "Wall",
    "desc": "Sharpened timber walls ringing the property. The dead must break them to reach you.",
    "start_level": 0,
    "plot": "palisade",
@@ -65,7 +65,7 @@
      "bonus": {}
     },
     {
-     "name": "Timber Palisade",
+     "name": "Timber Wall",
      "cost": {
       "wood": 25,
       "cloth": 4
@@ -77,7 +77,7 @@
      }
     },
     {
-     "name": "Braced Palisade",
+     "name": "Braced Wall",
      "cost": {
       "wood": 35,
       "scrap": 25

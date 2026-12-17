@@ -37,7 +37,7 @@ var needs_t := 0.0
 var sync_t := 0.0
 var lantern: OmniLight3D
 var flashlight: SpotLight3D
-var name_label: Label3D
+var name_label: Node3D
 var interact_target: Interactable
 var searching_t := -1.0
 var searching: Interactable
@@ -83,15 +83,18 @@ func setup(p_game: Node, p_peer: int, p_survivor: String, local: bool) -> void:
 	add_child(lantern)
 	flashlight = SpotLight3D.new()
 	flashlight.light_color = Color(1.0, 0.95, 0.85)
-	flashlight.light_energy = 5.0
-	flashlight.spot_range = 22.0
-	flashlight.spot_angle = 24.0
+	# a wide, strong beam: it has to read from the top-down camera
+	flashlight.light_energy = 16.0
+	flashlight.spot_range = 36.0
+	flashlight.spot_angle = 38.0
+	flashlight.spot_angle_attenuation = 0.6
+	flashlight.spot_attenuation = 0.55
 	flashlight.shadow_enabled = Settings.shadows_enabled()
 	flashlight.position = Vector3(0.2, 1.4, -0.3)
-	flashlight.rotation_degrees = Vector3(-12, 0, 0)
+	flashlight.rotation_degrees = Vector3(-16, 0, 0)
 	flashlight.visible = false
 	add_child(flashlight)
-	name_label = Props.tag_label(self, Net.player_name(peer_id) + "\n" + sdef.get("name", ""), Vector3(0, 2.4, 0), 38)
+	name_label = Props.nameplate(self, Net.player_name(peer_id), Vector3(0, 2.3, 0))
 	name_label.visible = not is_local
 	refresh_weapon()
 
@@ -137,6 +140,7 @@ func affinity() -> float:
 
 func _physics_process(delta: float) -> void:
 	if not is_local:
+		Props.plate_hp(name_label, hp() / maxf(1.0, max_hp))
 		_puppet(delta)
 		return
 	if dead:
@@ -675,18 +679,32 @@ func quick_use() -> void:
 		if int(pack.get(picked, 0)) <= 0:
 			GameState.notify.emit("That was your last %s." % Content.item_name(picked), "warn")
 		return
-	var need := "health" if hp() < max_hp * 0.5 else ("thirst" if float(s.get("thirst", 100)) < float(s.get("hunger", 100)) else "hunger")
+	# nothing picked: the slot is first aid, so it only ever heals (food and
+	# water have their own rings beside the bar)
+	if hp() >= max_hp - 0.5:
+		GameState.notify.emit("You're not hurt. To use something else here, pick it in your pack (%s)." % Settings.prompt("ui_alt2"), "warn")
+		return
+	if not consume_best("health"):
+		GameState.notify.emit("No bandages or medicine in your pack.", "warn")
+
+
+## Eat, drink or treat yourself with the one item in the pack that gives the
+## most of this need ("health", "hunger" or "thirst"); medicine for health,
+## food for hunger, drinks for thirst. Returns whether something was used.
+func consume_best(need: String) -> bool:
+	var pack: Dictionary = state().get("pack", {})
+	var cat: String = {"health": "medical", "hunger": "food", "thirst": "drink"}.get(need, "")
 	var best := ""
 	var best_v := 0.0
 	for it in pack.keys():
-		var v := float(Content.item(it).get(need, 0))
+		var d := Content.item(it)
+		if d.get("category", "") != cat or int(pack[it]) <= 0:
+			continue
+		var v := float(d.get(need, 0))
 		if v > best_v:
 			best_v = v
 			best = it
-	if best == "":
-		GameState.notify.emit("Nothing in your pack helps right now.", "warn")
-		return
-	use_item(best)
+	return best != "" and use_item(best)
 
 
 # ================================================================== searching containers

@@ -121,6 +121,58 @@ static func tag_label(parent: Node3D, text: String, pos: Vector3, size := 44, co
 	return l
 
 
+## A compact nameplate over a survivor: the name in clean white letters with a
+## thin dark outline, and a small health bar under it (like an MMO nameplate).
+## Fixed on-screen size, always facing the camera, drawn over the scene.
+const PLATE_W := 64.0
+const PLATE_H := 5.0
+static var _px: ImageTexture
+
+
+static func nameplate(parent: Node3D, text: String, pos: Vector3) -> Node3D:
+	var plate := Node3D.new()
+	plate.name = "Nameplate"
+	plate.position = pos
+	parent.add_child(plate)
+	var l := tag_label(plate, text, Vector3.ZERO, 24)
+	l.outline_size = 8
+	l.name = "Name"
+	if _px == null:
+		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_px = ImageTexture.create_from_image(img)
+	for part in [["Back", Color(0.03, 0.03, 0.03, 0.85), PLATE_W + 2, PLATE_H + 2, 8], ["Fill", Color(0.35, 0.8, 0.3), PLATE_W, PLATE_H, 9]]:
+		var s := Sprite3D.new()
+		s.name = part[0]
+		s.texture = _px
+		s.modulate = part[1]
+		s.pixel_size = l.pixel_size
+		s.fixed_size = true
+		s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		s.no_depth_test = true
+		s.shaded = false
+		s.render_priority = part[4]
+		s.scale = Vector3(part[2], part[3], 1)
+		s.offset = Vector2(0, -16.0 / float(part[3]))
+		plate.add_child(s)
+	return plate
+
+
+## Set a nameplate's health bar (0..1): shrinks from the right, green to red.
+static func plate_hp(plate: Node3D, frac: float) -> void:
+	if plate == null:
+		return
+	var f: Sprite3D = plate.get_node_or_null("Fill")
+	if f == null:
+		return
+	frac = clampf(frac, 0.0, 1.0)
+	var w := maxf(PLATE_W * frac, 0.01)
+	f.visible = frac > 0.0
+	f.scale.x = w
+	f.offset.x = -(PLATE_W - w) / (2.0 * w)
+	f.modulate = Color(0.35, 0.8, 0.3) if frac > 0.5 else (Color(0.9, 0.75, 0.2) if frac > 0.25 else Color(0.9, 0.25, 0.2))
+
+
 static func rng_for(seed_v: int) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
 	r.seed = seed_v
