@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.3.13",
+  "build": 18,
+  "notes": [
+   "Stash: a how-many box with split stack, and the controller reaches Take all and Store all",
+   "Units option: US (default) or metric",
+   "Planner: every building shows what it gives you",
+   "Controller focus checked in every menu"
+  ]
+ },
+ {
   "version": "0.3.12",
   "build": 17,
   "notes": [
