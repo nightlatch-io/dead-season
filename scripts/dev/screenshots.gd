@@ -370,4 +370,8 @@ func _tutorial_tour(main: Node) -> void:
 		game.local_player.global_position = Vector3(-30 + 0.985 * 2.0, 0.2, 12 + 0.174 * 2.0)
 		await wait(1.5)
 		await shot("t15_barn_inside")
+	if OS.get_cmdline_user_args().has("--stash"):
+		game.show_menu(StashMenu.new())
+		await wait(1.0)
+		await shot("t16_stash")
 	get_tree().quit()

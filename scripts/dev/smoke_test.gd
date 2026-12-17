@@ -224,6 +224,35 @@ func _collision_and_fade() -> void:
 	await wait(1.0)
 
 
+## The stash screen moves things both ways, by mouse and by controller.
+func _stash_take() -> void:
+	var p: Node = game.local_player
+	var pack: Dictionary = p.state()["pack"]
+	pack.clear()
+	pack["bandage"] = 1
+	GameState.add_to_stash("canned_beans", 3)
+	var m: Control = StashMenu.new()
+	game.show_menu(m)
+	await wait(0.3)
+	var before := int(pack.get("canned_beans", 0))
+	m._move("canned_beans", "stash", 1)
+	await wait(0.2)
+	check(int(p.state()["pack"].get("canned_beans", 0)) == before + 1, "stash: taking an item puts it in the backpack (%d -> %d)" % [before, int(p.state()["pack"].get("canned_beans", 0))])
+	# controller: from the backpack list, right moves into the stash list
+	UIKit.focus_first(m.left)
+	await wait(0.1)
+	var f0 := get_viewport().gui_get_focus_owner()
+	var ev := InputEventAction.new()
+	ev.action = "ui_right"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await wait(0.15)
+	var f1 := get_viewport().gui_get_focus_owner()
+	check(f1 != null and m.right.is_ancestor_of(f1), "stash: right on the controller moves from backpack to stash (%s -> %s)" % [f0, f1])
+	game.close_menus_for_test()
+	await wait(0.2)
+
+
 func _pad(button: JoyButton) -> void:
 	for down in [true, false]:
 		var e := InputEventJoypadButton.new()
@@ -317,6 +346,7 @@ func run() -> void:
 	await _mouse_controls()
 	await _roof_fade()
 	await _collision_and_fade()
+	await _stash_take()
 	# quick use takes the item you picked, not just what you need most
 	var qp: Node = game.local_player
 	var pk: Dictionary = qp.state()["pack"]

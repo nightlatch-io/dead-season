@@ -6,6 +6,11 @@ var left: VBoxContainer
 var right: VBoxContainer
 var focused := ""
 var focused_side := ""
+var _hint: RichTextLabel
+const HINT := {
+	"pack": "{ui_accept} store one in the stash    {ui_alt} store all of it    {ui_alt2} store everything    {ui_cancel} close",
+	"stash": "{ui_accept} take one into your backpack    {ui_alt} take all you can carry    {ui_cancel} close",
+}
 
 
 func min_size() -> Vector2:
@@ -22,6 +27,7 @@ func build() -> void:
 		col.custom_minimum_size = Vector2(520, 540)
 		hb.add_child(col)
 		col.add_child(UIKit.label("Your backpack" if side == "pack" else "Stash", 24, UIKit.GOLD, UIKit.heading_font))
+		col.add_child(UIKit.label("Select an item to store it in the stash." if side == "pack" else "Select an item to take it into your backpack.", 17, UIKit.MUTED))
 		var sc := ScrollContainer.new()
 		sc.custom_minimum_size = Vector2(520, 480)
 		sc.follow_focus = true
@@ -34,8 +40,9 @@ func build() -> void:
 			left = vb
 		else:
 			right = vb
-	footer("{ui_accept} move one    {ui_alt} move all    {ui_alt2} deposit everything    {ui_cancel} close")
-	body.add_child(UIKit.button("Deposit everything", _deposit_all))
+	_hint = UIKit.prompt_line(HINT["stash"], 17)
+	body.add_child(_hint)
+	body.add_child(UIKit.button("Store everything in the stash", _deposit_all))
 	_fill()
 	GameState.stash_changed.connect(func(): if is_inside_tree(): call_deferred("_fill", true))
 
@@ -56,12 +63,23 @@ func _fill(keep := false) -> void:
 		UIKit.focus_first(left if focused_side == "pack" else right)
 
 
+## One row: the item (select it to move one) and a button that moves all of
+## it, labelled with which way it goes.
 func _row(box: VBoxContainer, it: String, n: int, side: String) -> void:
-	var b := UIKit.item_button(it, "%s  ×%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 500)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var b := UIKit.item_button(it, "%s  ×%d" % [Content.item_name(it), n], func(): _move(it, side, 1), 370)
+	b.tooltip_text = "Store one in the stash" if side == "pack" else "Take one into your backpack"
 	b.focus_entered.connect(func():
 		focused = it
-		focused_side = side)
-	box.add_child(b)
+		focused_side = side
+		_hint.text = "[center]%s[/center]" % UIKit.prompts(HINT[side], 27))
+	row.add_child(b)
+	var all := UIKit.button("Store all" if side == "pack" else "Take all", func(): _move(it, side, 9999), 122)
+	all.focus_mode = Control.FOCUS_NONE   # A/X on the item cover the controller
+	all.tooltip_text = "Store all of it in the stash" if side == "pack" else "Take as many as you can carry"
+	row.add_child(all)
+	box.add_child(row)
 
 
 func _move(it: String, side: String, count: int) -> void:
