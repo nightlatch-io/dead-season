@@ -725,6 +725,7 @@ static func _bed(n: Node3D, bw: float, wood: Color, bedc: Color) -> void:
 static func _nightstand(n: Node3D, wood: Color) -> void:
 	var wm := _vn(wood)
 	_b(n, Vector3(0.44, 0.52, 0.4), Vector3(0, 0.26, 0), wm)
+	_col(n, Vector3(0.44, 0.52, 0.4), Vector3(0, 0.26, 0))
 	_b(n, Vector3(0.38, 0.16, 0.02), Vector3(0, 0.4, 0.205), wm)
 	_b(n, Vector3(0.08, 0.02, 0.025), Vector3(0, 0.42, 0.22), _st())
 	if _r.randf() < 0.75:
@@ -950,6 +951,7 @@ static func _couch(n: Node3D, l: float, c: Color) -> void:
 static func _coffee_table(n: Node3D, wood: Color) -> void:
 	var m := _vn(wood)
 	_table(n, 1.0, 0.5, 0.42, m)
+	_col(n, Vector3(1.0, 0.42, 0.5), Vector3(0, 0.21, 0))
 	_b(n, Vector3(0.9, 0.02, 0.4), Vector3(0, 0.1, 0), m)
 	if _r.randf() < 0.7:
 		var c: Color = _pick(BOOKS)

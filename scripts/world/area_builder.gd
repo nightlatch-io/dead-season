@@ -339,6 +339,7 @@ func _interactable(d: Dictionary) -> void:
 				var vis := Props.container(d.get("kind", "crate"))
 				vis.rotation.y = hash(it.id) % 360
 				it.add_child(vis)
+				Props.solidify(vis)
 			else:
 				it.radius = 3.2
 		"plan_table":
@@ -346,6 +347,7 @@ func _interactable(d: Dictionary) -> void:
 			for x in [-0.7, 0.7]:
 				for z in [-0.4, 0.4]:
 					Props.box(it, Vector3(0.08, 0.95, 0.08), Vector3(x, 0.47, z), Mats.wood())
+			Props.col_box(Props.body(it), Vector3(1.6, 1.0, 1.0), Vector3(0, 0.5, 0))
 			Props.box(it, Vector3(1.3, 0.01, 0.8), Vector3(0, 1.0, 0), Mats.painted("map", Color(0.7, 0.62, 0.45), Color(0.45, 0.35, 0.25), {"grime": 0.5, "noise_scale": 2.0}))
 			var cl := OmniLight3D.new()
 			cl.light_color = Color(1.0, 0.7, 0.4)
@@ -360,10 +362,14 @@ func _interactable(d: Dictionary) -> void:
 			Props.box(it, Vector3(1.45, 0.2, 0.85), Vector3(0, 0.88, 0), Mats.metal(Color(0.3, 0.25, 0.18)))
 			for i in 3:
 				Props.box(it, Vector3(0.6, 0.6, 0.6), Vector3(1.4 + i * 0.1, 0.3 + i * 0.6, 0.3 - i * 0.2), Mats.wood(Color(0.4, 0.3, 0.18)), Vector3(0, i * 20, 0))
+			var sb := Props.body(it)
+			Props.col_box(sb, Vector3(1.45, 1.0, 0.85), Vector3(0, 0.5, 0))
+			Props.col_box(sb, Vector3(0.8, 1.9, 0.8), Vector3(1.5, 0.95, 0.1))
 		"bed":
 			Props.box(it, Vector3(1.0, 0.45, 2.1), Vector3(0, 0.22, 0), Mats.wood())
 			Props.box(it, Vector3(0.95, 0.15, 2.0), Vector3(0, 0.5, 0), Mats.cloth(Color(0.45, 0.4, 0.32)))
 			Props.box(it, Vector3(0.7, 0.12, 0.4), Vector3(0, 0.62, -0.75), Mats.cloth(Color(0.7, 0.66, 0.56)))
+			Props.col_box(Props.body(it), Vector3(1.0, 0.65, 2.1), Vector3(0, 0.33, 0))
 			it.radius = 2.0
 		"travel":
 			var sp := Props.sign_post({"text": d.get("label", "Road")})
@@ -382,6 +388,7 @@ func _interactable(d: Dictionary) -> void:
 			it.radius = 3.0
 		"note":
 			Props.cyl(it, 0.06, 0.07, 1.3, Vector3(0, 0.65, 0), Mats.old_wood())
+			Props.col_cyl(Props.body(it), 0.12, 1.3, Vector3(0, 0.65, 0))
 			Props.box(it, Vector3(0.45, 0.55, 0.02), Vector3(0, 1.2, 0.08), Mats.painted("paper", Color(0.8, 0.75, 0.62), Color(0.55, 0.48, 0.38), {"grime": 0.6, "snow_cover": 0.0}), Vector3(0, 0, 5))
 		"rescue":
 			it.radius = 2.8
@@ -413,7 +420,9 @@ func _interactable(d: Dictionary) -> void:
 			body.add_child(cs)
 			it.add_child(body)
 			nests[d.get("id", "nest")] = it
-	if t in ["container", "stash"]:
+	# solid pieces go under the navmesh so paths (click-to-move, followers,
+	# the dead) route around them instead of into them
+	if t in ["container", "stash", "plan_table", "bed", "travel", "note"]:
 		nav.add_child(it)
 	else:
 		root.add_child(it)

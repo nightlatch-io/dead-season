@@ -359,4 +359,15 @@ func _tutorial_tour(main: Node) -> void:
 		game.local_player.global_position = house.global_position + away.normalized() * 7.5
 		await wait(1.5)
 		await shot("t13_behind_building")
+	# the homestead barn: its doorway and inside
+	game.load_area("homestead", Vector2(-30 + 0.985 * 9.5, 12 + 0.174 * 9.5))
+	await wait(6.0)
+	game.cam_dist = 16.0
+	game.local_player.look_at(Vector3(-30, game.local_player.global_position.y, 12), Vector3.UP)
+	await wait(1.0)
+	await shot("t14_barn_front")
+	if OS.get_cmdline_user_args().has("--barn-inside"):
+		game.local_player.global_position = Vector3(-30 + 0.985 * 2.0, 0.2, 12 + 0.174 * 2.0)
+		await wait(1.5)
+		await shot("t15_barn_inside")
 	get_tree().quit()

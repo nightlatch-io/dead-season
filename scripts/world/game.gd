@@ -437,116 +437,172 @@ func _update_roofs(delta := 0.016) -> void:
 
 
 # ------------------------------------------------------------------ occluders
-# Hard rule: the player is never hidden. Anything standing between the camera
-# and the player (a building, a tree canopy, a wall, a truck) fades to a ghost
-# while it's in the way, and comes back when it isn't.
-const OCC_GHOST := 0.82
+# Your character is never hidden behind something. Only what actually covers
+# the character on screen fades, and only part-way, so it stays readable:
+#  * the test uses each mesh's real triangles (not loose bounding boxes), on
+#    lines from the character's chest and head to the camera;
+#  * covering only the feet doesn't count;
+#  * a building you're inside is left to the roof fade;
+#  * ground, roads, grass and anything whose top is below 1.1 m never fade;
+#  * fading is only visual: collision and interaction never change.
+const OCC_GHOST := 0.6           # 0 = solid, 1 = invisible (trees, vehicles, walls...)
+const OCC_GHOST_BUILDING := 0.88 # a whole building has layers (roof, walls, rooms)
+const OCC_HOLD := 0.35           # seconds a fade lingers, so it doesn't flicker
 var _occ_t := 0.0
-var _occ_list: Array = []        # [node, AABB, geos]
+var _occ_units: Array = []       # {node, box, parts: [[MeshInstance3D, AABB, inverse xform, TriangleMesh]]}
 var _occ_area := ""
-var _occ_faded := {}             # node -> true
+var _occ_root: Node = null
+var _occ_faded := {}             # unit index -> seconds left
+static var _tri_cache := {}      # Mesh -> TriangleMesh
 
 
-func _occluder_candidates() -> void:
-	_occ_list.clear()
+func _occluder_units() -> void:
+	var _t0 := Time.get_ticks_usec()
+	_occluder_units_build()
+	print("[Game] occluders: %d units in %d ms" % [_occ_units.size(), (Time.get_ticks_usec() - _t0) / 1000])
+
+
+func _occluder_units_build() -> void:
+	_occ_units.clear()
 	_occ_faded.clear()
 	_occ_area = area_id
+	_occ_root = area_node
 	if builder == null:
 		return
 	for container in [builder.root, builder.nav]:
 		if container == null or not is_instance_valid(container):
 			continue
 		for n in container.get_children():
-			if not (n is Node3D):
-				continue
-			var geos: Array = n.find_children("*", "GeometryInstance3D", true, false)
-			if geos.is_empty():
-				continue
-			var box := AABB()
-			var first := true
-			for g in geos:
-				var gb: AABB = g.global_transform * g.get_aabb()
-				box = gb if first else box.merge(gb)
-				first = false
-			# ground, roads and grass are flat or huge: never in the way
-			if box.size.y < 1.2 or box.size.x > 70.0 or box.size.z > 70.0:
-				continue
-			_occ_list.append([n, box, geos])
+			if n is Node3D and n != builder.nav:
+				_add_occluder(n)
+
+
+func _add_occluder(n: Node3D) -> void:
+	var parts: Array = []
+	var box := AABB()
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		if m.mesh == null or not m.visible:
+			continue
+		var a: AABB = m.global_transform * m.get_aabb()
+		if a.end.y < 1.1:
+			continue   # nothing this low can cover a standing character's chest
+		if not _tri_cache.has(m.mesh):
+			_tri_cache[m.mesh] = m.mesh.generate_triangle_mesh()
+		var tm: TriangleMesh = _tri_cache[m.mesh]
+		if tm == null:
+			continue
+		parts.append([m, a, m.global_transform.affine_inverse(), tm])
+		box = a if parts.size() == 1 else box.merge(a)
+	if parts.is_empty():
+		return
+	if box.size.x > 24.0 or box.size.z > 24.0:
+		# a spread-out group: if it holds whole things (a block of houses),
+		# each of those is its own unit; loose meshes (a fence run) are one
+		# unit each, so one piece in the way doesn't fade the whole lot
+		var subs := false
+		for c in n.get_children():
+			if c is Node3D and not (c is MeshInstance3D) and not c.find_children("*", "MeshInstance3D", true, false).is_empty():
+				subs = true
+				_add_occluder(c)
+		for pt in parts:
+			if pt[0].get_parent() == n or not subs:
+				_occ_units.append({"node": n, "box": pt[1], "parts": [pt]})
+	else:
+		_occ_units.append({"node": n, "box": box, "parts": parts})
 
 
 func _update_occluders(delta: float) -> void:
 	if local_player == null or not is_instance_valid(local_player) or camera == null:
 		return
-	if _occ_area != area_id or (_occ_list.is_empty() and builder != null):
-		_occluder_candidates()
+	if _occ_area != area_id or _occ_root != area_node:
+		_restore_all_occluders()
+		_occluder_units()
+	for k in _occ_faded.keys():
+		_occ_faded[k] = float(_occ_faded[k]) - delta
 	_occ_t -= delta
-	if _occ_t > 0.0:
-		return
-	_occ_t = 0.08
-	var cam := camera.global_position
-	var p := local_player.global_position
-	var marks := [p + Vector3(0, 0.3, 0), p + Vector3(0, 1.1, 0), p + Vector3(0, 1.9, 0)]
-	var now := {}
-	for e in _occ_list:
-		if not is_instance_valid(e[0]):
+	if _occ_t <= 0.0:
+		_occ_t = 0.1
+		var cam := camera.global_position
+		var p := local_player.global_position
+		for i in _occ_units.size():
+			var u: Dictionary = _occ_units[i]
+			if not is_instance_valid(u["node"]):
+				continue
+			var box: AABB = u["box"]
+			if box.get_center().distance_to(p) > 45.0:
+				continue
+			if _inside_of(u["node"]):
+				# the roof fade owns this building now: hand it over cleanly
+				if _occ_faded.has(i):
+					_occ_faded.erase(i)
+					for pt in u["parts"]:
+						if is_instance_valid(pt[0]):
+							pt[0].transparency = 0.0
+					for r in u["node"].get_meta("_roofs", []):
+						if is_instance_valid(r):
+							r.set_meta("fade", -1.0)
+				continue
+			if _covers(u, p + Vector3(0, 1.15, 0), cam) or _covers(u, p + Vector3(0, 1.75, 0), cam):
+				_occ_faded[i] = OCC_HOLD
+	for k in _occ_faded.keys():
+		var u: Dictionary = _occ_units[k] if k < _occ_units.size() else {}
+		var on: bool = float(_occ_faded[k]) > 0.0
+		if u.is_empty():
+			_occ_faded.erase(k)
 			continue
-		var n: Node3D = e[0]
-		var box: AABB = e[1]
-		if box.get_center().distance_to(p) > 40.0:
+		var ghost := OCC_GHOST_BUILDING if not u["node"].get_meta("_roofs", []).is_empty() else OCC_GHOST
+		var a := ghost if on else 0.0
+		var done := true
+		for pt in u["parts"]:
+			var m: MeshInstance3D = pt[0]
+			if is_instance_valid(m):
+				m.transparency = move_toward(m.transparency, a, delta * 4.0)
+				if not is_equal_approx(m.transparency, a):
+					done = false
+		if not on and done:
+			_occ_faded.erase(k)
+
+
+## Does this unit's real geometry cross the line from a point on the
+## character to the camera? The first 0.4 m next to the character doesn't
+## count (a wall you're touching isn't "in front" of you).
+func _covers(u: Dictionary, from: Vector3, cam: Vector3) -> bool:
+	var start := from + (cam - from).normalized() * 0.4
+	if not (u["box"] as AABB).intersects_segment(start, cam):
+		return false
+	for pt in u["parts"]:
+		if not (pt[1] as AABB).intersects_segment(start, cam):
 			continue
-		# don't fight the roof fade: when you're inside, the roof code has it
-		if _inside_of(n):
-			continue
-		for m in marks:
-			# stop just short of the player so things they touch don't count
-			var end: Vector3 = m + (cam - m).normalized() * 0.6
-			if box.intersects_segment(cam, end):
-				now[n] = e
-				break
-	for n in now:
-		if not _occ_faded.has(n):
-			_occ_faded[n] = true
-			_fade_geos(now[n][2], OCC_GHOST)
-	for n in _occ_faded.keys():
-		if not now.has(n):
-			_occ_faded.erase(n)
-			if is_instance_valid(n):
-				for e in _occ_list:
-					if is_instance_valid(e[0]) and e[0] == n:
-						_fade_geos(e[2], 0.0)
-						break
-				# let the roof fade re-apply its own values
-				for r in n.find_children("*", "", true, false):
-					if r.is_in_group("roof"):
-						r.set_meta("fade", -1.0)
+		var inv: Transform3D = pt[2]
+		var tm: TriangleMesh = pt[3]
+		if not tm.intersect_segment(inv * start, inv * cam).is_empty():
+			return true
+	return false
+
+
+func _restore_all_occluders() -> void:
+	for k in _occ_faded.keys():
+		if k < _occ_units.size():
+			for pt in _occ_units[k]["parts"]:
+				if is_instance_valid(pt[0]):
+					pt[0].transparency = 0.0
+	_occ_faded.clear()
 
 
 func _inside_of(n: Node3D) -> bool:
 	if not n.has_meta("_roofs"):
 		var rs := []
+		if n.is_in_group("roof"):
+			rs.append(n)
 		for r in n.find_children("*", "", true, false):
 			if r.is_in_group("roof"):
 				rs.append(r)
-		if n.is_in_group("roof"):
-			rs.append(n)
 		n.set_meta("_roofs", rs)
 	for r in n.get_meta("_roofs"):
 		if is_instance_valid(r) and float(r.get_meta("fade", 0.0)) > 0.01:
 			return true
 	return false
-
-
-func _fade_geos(geos: Array, a: float) -> void:
-	for g in geos:
-		if is_instance_valid(g):
-			g.transparency = a
-			# a ghosted building shouldn't still throw its shadow over you
-			if a > 0.0:
-				if not g.has_meta("_cast"):
-					g.set_meta("_cast", g.cast_shadow)
-				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			elif g.has_meta("_cast"):
-				g.cast_shadow = g.get_meta("_cast")
 
 
 func _update_music(force: bool) -> void:

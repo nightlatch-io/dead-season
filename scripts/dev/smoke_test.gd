@@ -170,6 +170,60 @@ func _roof_fade() -> void:
 	check(r.visible and float(r.get_meta("fade", 1.0)) < 0.01, "the roof comes back once the player walks out")
 
 
+## Solid things are solid, the barn can be entered, and only what really
+## covers the character fades.
+func _collision_and_fade() -> void:
+	var p: CharacterBody3D = game.local_player
+	var home := p.global_position
+	var space := p.get_world_3d().direct_space_state
+	var solid_kinds := ["container", "plan_table", "stash", "bed", "note"]
+	var n := 0
+	for it in game.builder.interactables.values():
+		if not is_instance_valid(it) or not (it.kind in solid_kinds) or str(it.data.get("kind", "")) in ["car", "bag"]:
+			continue
+		n += 1
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = 0.35
+		q.shape = sph
+		q.transform = Transform3D(Basis(), it.global_position + Vector3(0, 0.5, 0))
+		q.collision_mask = 1
+		check(not space.intersect_shape(q, 1).is_empty(), "%s %s is solid" % [it.kind, it.id])
+		# walking straight at it stops at it
+		var from: Vector3 = it.global_position + Vector3(2.5, 0.05, 0)
+		check(p.test_move(Transform3D(p.global_basis, from + Vector3(0, 0.0, 0)), Vector3(-2.5, 0, 0)), "can't walk through %s %s" % [it.kind, it.id])
+	check(n >= 3, "homestead has solid interactables to check (%d)" % n)
+	# the barn: a path leads in through the doorway; its side wall blocks
+	var c := Vector3(-30, 0, 12)
+	var fwd := Vector3(sin(deg_to_rad(80.0)), 0, cos(deg_to_rad(80.0)))
+	var side := Vector3(fwd.z, 0, -fwd.x)
+	var m: RID = game.builder.nav.get_navigation_map()
+	var path := NavigationServer3D.map_get_path(m, c + fwd * 10.0, c + fwd * 1.0, true)
+	var end: Vector3 = path[path.size() - 1] if path.size() > 0 else Vector3.INF
+	check(end.distance_to(c + fwd * 1.0) < 1.0, "the barn can be walked into (path ends %.1f m from inside)" % end.distance_to(c + fwd * 1.0))
+	check(p.test_move(Transform3D(p.global_basis, c + side * 9.0 + Vector3(0, 0.05, 0)), -side * 6.0), "the barn's side wall is solid")
+	# fading: nothing fades in the open; the farmhouse fades when behind it
+	p.global_position = Vector3(20, 0.1, 12)
+	await wait(1.2)
+	var faded := 0
+	for mi in game.area_node.find_children("*", "MeshInstance3D", true, false):
+		if mi.transparency > 0.05 and not mi.get_parent().is_in_group("roof"):
+			faded += 1
+	check(faded == 0, "standing in the open nothing is faded (%d faded)" % faded)
+	var fh: Node3D = game.builder.plots["farmhouse"]
+	var away: Vector3 = fh.global_position - game.camera.global_position
+	away.y = 0
+	p.global_position = fh.global_position + away.normalized() * 7.5 + Vector3(0, 0.1, 0)
+	await wait(1.2)
+	var fh_faded := 0
+	for mi in fh.find_children("*", "MeshInstance3D", true, false):
+		if mi.transparency > 0.3:
+			fh_faded += 1
+	check(fh_faded > 0, "the farmhouse fades when the player stands behind it")
+	p.global_position = home
+	await wait(1.0)
+
+
 func _pad(button: JoyButton) -> void:
 	for down in [true, false]:
 		var e := InputEventJoypadButton.new()
@@ -262,6 +316,7 @@ func run() -> void:
 	await _game_focus()
 	await _mouse_controls()
 	await _roof_fade()
+	await _collision_and_fade()
 	# quick use takes the item you picked, not just what you need most
 	var qp: Node = game.local_player
 	var pk: Dictionary = qp.state()["pack"]
@@ -395,5 +450,11 @@ func run() -> void:
 		game.load_area(aid, Vector2.INF)
 		await wait(0.5)
 		check(game.area_id == aid and game.local_player != null, "area builds: " + aid)
+		await wait(0.8)
+		var fu := 0
+		for k in game._occ_faded.keys():
+			if float(game._occ_faded[k]) > 0.0:
+				fu += 1
+		check(fu <= 2, "%s: arriving, at most a couple of things fade (%d of %d)" % [aid, fu, game._occ_units.size()])
 	print("SMOKE TEST DONE: %d failure(s)" % fails)
 	get_tree().quit(fails)

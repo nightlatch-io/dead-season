@@ -50,6 +50,34 @@ static func prism(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, ro
 	return mi(parent, p, pos, mat, rot)
 
 
+## A node's transform relative to an ancestor (works before either is in the tree).
+static func xform_to(ancestor: Node, n: Node) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var c: Node = n
+	while c != null and c != ancestor:
+		if c is Node3D:
+			t = (c as Node3D).transform * t
+		c = c.get_parent()
+	return t
+
+
+## Give a piece solid collision matching its visible size: one box around all
+## of its meshes, footprint shrunk a touch so it doesn't feel bigger than it
+## looks. For loot containers and other furniture-sized pieces.
+static func solidify(n: Node3D, shrink := 0.05, max_h := 2.2) -> void:
+	var box_a := AABB()
+	var first := true
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var a: AABB = xform_to(n, mi) * (mi as MeshInstance3D).get_aabb()
+		box_a = a if first else box_a.merge(a)
+		first = false
+	if first or box_a.size.y < 0.25:
+		return
+	var h := minf(box_a.end.y, max_h) - maxf(box_a.position.y, 0.0)
+	var sz := Vector3(maxf(0.2, box_a.size.x - shrink * 2), h, maxf(0.2, box_a.size.z - shrink * 2))
+	col_box(body(n), sz, Vector3(box_a.get_center().x, maxf(box_a.position.y, 0.0) + h / 2, box_a.get_center().z))
+
+
 static func body(parent: Node3D) -> StaticBody3D:
 	var b := StaticBody3D.new()
 	b.collision_layer = LAYER_WORLD
@@ -457,13 +485,60 @@ static func shop(d: Dictionary) -> Node3D:
 	return root
 
 
+## The barn can be walked into: the gap between its two sliding doors at the
+## front is open. Its walls are solid (four wall colliders, not one block),
+## it fades like a house roof while you're inside, and it has hay inside.
 static func barn(d: Dictionary) -> Node3D:
 	var sz: Array = d.get("size", [10, 14])
 	var kit := farm_model("BigBarn" if float(sz[1]) > 12 else "Barn", maxf(float(sz[0]) / 7.7, float(sz[1]) / 8.2) * 0.95)
 	if kit:
-		var b := body(kit)
-		col_box(b, Vector3(float(sz[0]), 6.0, float(sz[1])), Vector3(0, 3.0, 0))
-		return kit
+		var root := Node3D.new()
+		root.add_child(kit)
+		var shell := AABB()
+		var doors: Array[AABB] = []
+		for mi in kit.find_children("*", "MeshInstance3D", true, false):
+			var a: AABB = xform_to(root, mi) * (mi as MeshInstance3D).get_aabb()
+			var nm := String(mi.name)
+			if nm.contains("Door"):
+				doors.append(a)
+			elif not nm.contains("Window"):
+				shell = a
+		var x0 := shell.position.x + 0.15
+		var x1 := shell.end.x - 0.15
+		var z0 := shell.position.z + 0.15
+		var z1 := shell.end.z - 0.15
+		# the doorway: between the two doors (fall back to a 2.4 m centre gap)
+		var g0 := -1.2
+		var g1 := 1.2
+		if doors.size() == 2:
+			var l: AABB = doors[0] if doors[0].position.x < doors[1].position.x else doors[1]
+			var r: AABB = doors[1] if l == doors[0] else doors[0]
+			g0 = l.end.x + 0.1
+			g1 = r.position.x - 0.1
+		var b := body(root)
+		var wh := 5.0
+		var t := 0.4
+		col_box(b, Vector3(x1 - x0, wh, t), Vector3((x0 + x1) / 2, wh / 2, z0))            # back
+		col_box(b, Vector3(t, wh, z1 - z0), Vector3(x0, wh / 2, (z0 + z1) / 2))            # left
+		col_box(b, Vector3(t, wh, z1 - z0), Vector3(x1, wh / 2, (z0 + z1) / 2))            # right
+		col_box(b, Vector3(g0 - x0, wh, t), Vector3((x0 + g0) / 2, wh / 2, z1))            # front, left of the door
+		col_box(b, Vector3(x1 - g1, wh, t), Vector3((g1 + x1) / 2, wh / 2, z1))            # front, right of the door
+		# fade the whole barn while you're inside (same as a house roof)
+		kit.add_to_group("roof")
+		kit.set_meta("centre", Vector3(shell.get_center().x, 0, shell.get_center().z))
+		kit.set_meta("half", Vector2(shell.size.x / 2 - 0.2, shell.size.z / 2 - 0.2))
+		# hay along the back and one side, clear of the doorway
+		var r := rng_for(int(float(sz[0]) * 13 + float(sz[1])))
+		for i in 3:
+			var h := hay({})
+			h.position = Vector3(lerpf(x0 + 1.2, x1 - 1.2, (i + 0.5) / 3.0), 0, z0 + 1.0)
+			h.rotation.y = r.randf_range(-0.2, 0.2)
+			root.add_child(h)
+		var h2 := hay({})
+		h2.position = Vector3(x0 + 1.0, 0, (z0 + z1) / 2)
+		h2.rotation.y = PI / 2
+		root.add_child(h2)
+		return root
 	var dd := d.duplicate()
 	dd["wall"] = "#5a2418"
 	dd["roof"] = "#2a2a2a"
