@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.3.6",
+  "build": 11,
+  "notes": [
+   "Controller: character select reaches every survivor; the tutorial's weapon-swap step passes with RB",
+   "Quick use (D-pad left) uses the item you pick in the pack with Y (marked with a star); with none picked it uses what you need most",
+   "Searching a container opens a loot window: take items one stack at a time or all at once; what you leave stays inside",
+   "Searching text reads across; the weapon durability bar is labelled Condition"
+  ]
+ },
+ {
   "version": "0.3.5",
   "build": 10,
   "notes": [
