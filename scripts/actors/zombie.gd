@@ -40,6 +40,7 @@ var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_anim := 0
 var knock := Vector3.ZERO
+const KNOCK_MAX := 7.0
 
 
 func setup(p_game: Node, p_enemy: String, host: bool) -> void:
@@ -109,14 +110,19 @@ func _physics_process(delta: float) -> void:
 		if game and game.near_local(global_position, 25):
 			Audio.sfx_at(["groan1", "groan2", "groan3"].pick_random(), global_position, -6, game)
 	_think(delta)
-	knock = knock.move_toward(Vector3.ZERO, delta * 12.0)
-	velocity += knock
+	knock.y = 0.0
+	knock = knock.limit_length(KNOCK_MAX).move_toward(Vector3.ZERO, delta * 12.0)
 	if not is_on_floor():
 		velocity.y -= 20.0 * delta
 	else:
 		velocity.y = 0
 	var before := global_position
+	# knockback is added for this step only: some states keep velocity
+	# between frames, and adding it in for good made zombies fly off
+	var own := velocity
+	velocity += knock
 	move_and_slide()
+	velocity = Vector3(own.x, velocity.y, own.z)
 	var moved := (global_position - before).length() / maxf(delta, 0.0001)
 	var want := Vector2(velocity.x, velocity.z).length()
 	if want > 0.5 and moved < want * 0.2:
@@ -297,7 +303,9 @@ func take_hit(amount: float, dir: Vector3, knock_force: float) -> bool:
 	if state == S.DEAD:
 		return false
 	hp -= amount
-	knock += dir.normalized() * knock_force * 2.0 / float(def.get("scale", 1.0))
+	var push := dir
+	push.y = 0.0
+	knock = (knock + push.normalized() * knock_force * 2.0 / float(def.get("scale", 1.0))).limit_length(KNOCK_MAX)
 	last_hit_dir = dir.normalized()
 	last_hit_force = knock_force
 	if knock_force >= 2.0 and float(def.get("scale", 1.0)) < 1.4:

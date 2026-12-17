@@ -314,7 +314,10 @@ func _prop(p: Dictionary) -> void:
 				"bush": n = Props.bush(r, leaf)
 				_: n = Props.tree(r, 0.0 if t == "dead_tree" else leaf, t)
 			if t != "bush" and t != "rock":
+				if _felled(_v2(p.get("pos", [0, 0]))):
+					return
 				Props.col_cyl(Props.body(n), 0.35, 3.0, Vector3(0, 1.5, 0))
+				_choppable(n, _v2(p.get("pos", [0, 0])))
 			_place(n, p); big = 1.0
 		_:
 			push_warning("Unknown prop type: " + t)
@@ -602,6 +605,22 @@ func _blocked(p: Vector2, extra := 0.0, check_road := true) -> bool:
 	return false
 
 
+## Trees can be cut down for wood (see Game.chop_tree). Each one is keyed by
+## its spot, and felled ones are remembered per area so they stay down.
+static func tree_key(p: Vector2) -> String:
+	return "%d_%d" % [roundi(p.x * 2.0), roundi(p.y * 2.0)]
+
+
+func _felled(p: Vector2) -> bool:
+	var id := str(area.get("id", ""))
+	return id != "" and GameState.area_state(id).get("felled", {}).has(tree_key(p))
+
+
+func _choppable(n: Node3D, p: Vector2) -> void:
+	n.add_to_group("choppable")
+	n.set_meta("tree_key", tree_key(p))
+
+
 func _scatter(s: Dictionary, size: Vector2) -> void:
 	var t: String = s.get("type", "tree")
 	var r := Props.rng_for(int(area.get("seed", 1)) * 31 + hash(t))
@@ -635,6 +654,10 @@ func _scatter(s: Dictionary, size: Vector2) -> void:
 		var check_road: bool = s.get("avoid_road", true) or t in ["tree", "pine", "orchard", "rock", "dead_tree"]
 		if _blocked(p, 0.0, check_road and t != "debris"):
 			continue
+		var inside_a: bool = absf(p.x) < size.x / 2 and absf(p.y) < size.y / 2
+		if inside_a and t in ["tree", "orchard", "dead_tree", "pine"] and _felled(p):
+			placed += 1
+			continue
 		var n: Node3D
 		var col_r := 0.0
 		match t:
@@ -659,6 +682,7 @@ func _scatter(s: Dictionary, size: Vector2) -> void:
 			var b := Props.body(n)
 			Props.col_cyl(b, col_r, 3.0, Vector3(0, 1.5, 0))
 			nav.add_child(n)
+			_choppable(n, p)
 		else:
 			root.add_child(n)
 		if t in ["tree", "pine", "rock", "orchard"]:

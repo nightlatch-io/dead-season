@@ -408,6 +408,31 @@ func _melee_hit(w: Dictionary) -> void:
 		game.shake(0.15)
 		Settings.rumble(0.3, 0.2, 0.1)
 		_wear_weapon()
+	else:
+		_chop(w, rng, arc, fwd)
+
+
+## A swing that hits no zombie can bite into a tree in front: axes fell one
+## in three swings, other blades and clubs take longer, bare hands can't.
+func _chop(w: Dictionary, rng: float, arc: float, fwd: Vector3) -> void:
+	var power: float = {"heavy": 1.0, "blade": 0.5, "blunt": 0.34}.get(w.get("class", ""), 0.0)
+	if w.get("id", "") == "fists" or power <= 0.0:
+		return
+	var best: Node3D = null
+	var bd := INF
+	for t in get_tree().get_nodes_in_group("choppable"):
+		var to: Vector3 = t.global_position - global_position
+		to.y = 0
+		var d := to.length()
+		if d > rng + 0.9 or d >= bd:
+			continue
+		if d > 0.6 and rad_to_deg(fwd.angle_to(to)) > maxf(arc, 120.0) / 2.0:
+			continue
+		bd = d
+		best = t
+	if best:
+		game.chop_tree(best, power, self)
+		_wear_weapon()
 
 
 func _fire(w: Dictionary) -> void:

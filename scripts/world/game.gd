@@ -945,6 +945,73 @@ func npc_died(n: String) -> void:
 	npcs.erase(n)
 
 
+## One chop at a tree (Player._chop): three full-strength chops fell it.
+## It topples away from the chopper, leaves the area for good and gives
+## wood (and some firewood) straight into the pack, or a bag if it's full.
+const TREE_CHOPS := 3.0
+
+
+func chop_tree(t: Node3D, power: float, who: Node3D) -> void:
+	if not is_instance_valid(t) or t.get_meta("falling", false):
+		return
+	var left := float(t.get_meta("chop_hp", TREE_CHOPS)) - power
+	t.set_meta("chop_hp", left)
+	Audio.sfx_at("hit", t.global_position, -2, self)
+	play_fx("spark", t.global_position + Vector3(0, 1.0, 0), who.global_position - t.global_position, true)
+	make_noise(t.global_position, 12.0)
+	shake(0.12)
+	# a little shiver so the hit reads
+	var base_rot := t.rotation
+	var tw := t.create_tween()
+	tw.tween_property(t, "rotation:z", base_rot.z + 0.04, 0.05)
+	tw.tween_property(t, "rotation:z", base_rot.z, 0.12)
+	if left > 0.01:
+		if not GameState.flags.get("chop_hint", false):
+			GameState.flags["chop_hint"] = true
+			hud.toast("Keep swinging to fell the tree", "info")
+		return
+	t.set_meta("falling", true)
+	t.remove_from_group("choppable")
+	var st := GameState.area_state(area_id)
+	if not st.has("felled"):
+		st["felled"] = {}
+	st["felled"][str(t.get_meta("tree_key", ""))] = true
+	GameState.mark_dirty()
+	for c in t.find_children("*", "CollisionShape3D", true, false):
+		c.set_deferred("disabled", true)
+	# fall away from the chopper
+	var away := t.global_position - who.global_position
+	away.y = 0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	var axis := Vector3.UP.cross(away).normalized()
+	var start := t.global_transform.basis
+	var fall := t.create_tween()
+	fall.tween_method(func(a: float):
+		if is_instance_valid(t):
+			t.global_transform.basis = Basis(axis, a) * start, 0.0, PI / 2.0 * 0.95, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fall.tween_callback(func(): Audio.sfx_at("hit", t.global_position, 0, self); shake(0.25))
+	fall.tween_interval(1.2)
+	fall.tween_property(t, "scale", Vector3(0.01, 0.01, 0.01), 0.6)
+	fall.tween_callback(t.queue_free)
+	var gives := {"wood": 3, "firewood": 1}
+	var took := {}
+	var rest := {}
+	for it in gives:
+		var n := 0
+		if who.has_method("add_to_pack"):
+			n = who.add_to_pack(it, gives[it])
+		if n > 0:
+			took[it] = n
+		if gives[it] - n > 0:
+			rest[it] = gives[it] - n
+	if not took.is_empty():
+		hud.loot_popup(took, {})
+		Audio.sfx("pickup", -4)
+	if not rest.is_empty():
+		_drop_bag(t.global_position + away * 2.0, rest)
+		hud.toast("Pack full: the rest of the wood is in a bag by the stump", "warn")
+
+
 func _drop_bag(pos: Vector3, items: Dictionary) -> void:
 	# a dropped bag is a one-off container
 	_npc_counter += 1

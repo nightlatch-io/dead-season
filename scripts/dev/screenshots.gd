@@ -316,4 +316,23 @@ func _tutorial_tour(main: Node) -> void:
 	game.cam_dist = 14.0
 	await wait(1.5)
 	await shot("t10_nameplate")
+	# tree chopping: walk up to the nearest tree and swing the axe at it
+	var pl: Node3D = game.local_player
+	var best: Node3D = null
+	for tr in get_tree().get_nodes_in_group("choppable"):
+		if best == null or tr.global_position.distance_to(pl.global_position) < best.global_position.distance_to(pl.global_position):
+			best = tr
+	if best:
+		var off := Vector3(1.4, 0, 0)
+		pl.global_position = best.global_position + off
+		pl.look_at(best.global_position + Vector3(0, pl.global_position.y - best.global_position.y, 0), Vector3.UP)
+		var wood0 := int(pl.state().get("pack", {}).get("wood", 0))
+		for i in 3:
+			pl.look_at(Vector3(best.global_position.x, pl.global_position.y, best.global_position.z), Vector3.UP)
+			pl._melee_hit(pl.weapon())
+			await wait(0.4)
+		await wait(0.5)
+		await shot("t11_tree_falling")
+		await wait(2.5)
+		print("TREE CHOP: felled=%s wood %d -> %d" % [GameState.area_state(game.area_id).get("felled", {}).size(), wood0, int(pl.state().get("pack", {}).get("wood", 0))])
 	get_tree().quit()

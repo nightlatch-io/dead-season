@@ -665,11 +665,7 @@ func area_title(title: String, desc: String) -> void:
 	tw.tween_property(area_box, "modulate:a", 1.0, 1.0)
 	tw.tween_interval(2.5)
 	tw.tween_property(area_box, "modulate:a", 0.0, 1.5)
-	# an area is described aloud only the first time you arrive
-	var key := "heard_" + title
-	if desc != "" and not GameState.flags.get(key, false):
-		GameState.flags[key] = true
-		Narrator.say(desc)
+	# (no spoken description on arrival: the title card is enough)
 
 
 func fade(to_alpha: float, seconds: float) -> void:
