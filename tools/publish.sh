@@ -163,6 +163,12 @@ export_full() {
 	# Linux and Windows ship together, always: refresh both local copies
 	cp "$OUT/DeadSeason-windows-x86_64.exe" builds/windows/DeadSeason.exe
 	mkdir -p builds/linux && cp "$OUT/DeadSeason-linux-x86_64" builds/linux/DeadSeason.x86_64 && chmod +x builds/linux/DeadSeason.x86_64
+	# the local copy now runs the new executable: its old patch must not load on top
+	UPD="$HOME/.local/share/godot/app_userdata/Dead Season/updates"
+	if [ -d "$UPD" ]; then
+		rm -f "$UPD"/patch_*.pck
+		printf '{"base_build": %s, "ready_build": %s}\n' "$NEWB" "$NEWB" > "$UPD/state.json"
+	fi
 	if command -v makensis >/dev/null 2>&1 || [ -x tools/.nsis/usr/bin/makensis ]; then
 		installer/build_installer.sh >/dev/null
 		cp "builds/DeadSeason-$NEWV-setup.exe" "$OUT/"
