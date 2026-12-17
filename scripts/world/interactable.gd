@@ -39,6 +39,8 @@ func _process(_delta: float) -> void:
 func prompt() -> String:
 	match kind:
 		"container":
+			if has_meta("left_items"):
+				return "Open %s" % data.get("kind", "container")
 			return "Search %s" % data.get("kind", "container") if not used else "Searched"
 		"travel":
 			return data.get("label", "Travel")

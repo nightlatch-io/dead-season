@@ -168,6 +168,22 @@ func _tutorial_flow() -> void:
 	var gift: String = t._gift
 	game.on_interact(t._crate, p)
 	await wait(5.0)
+	var lm = game.open_menu
+	check(lm != null and lm.has_method("take_all"), "searching opens the loot window")
+	check(t._pack_total() == pack0, "nothing goes in the pack until you take it")
+	if lm and lm.has_method("take_all"):
+		var first: String = lm.items.keys()[0]
+		lm.take(first)
+		check(t._pack_total() > pack0 or t._weapons().has(first), "taking one stack puts it in the pack")
+		lm.close()
+		await wait(0.3)
+		check(t._crate.has_meta("left_items") and not t._crate.used, "what you leave stays in the crate")
+		game.on_interact(t._crate, p)
+		await wait(0.3)
+		check(game.open_menu != null and game.open_menu.has_method("take_all"), "the crate opens again without another search")
+		game.open_menu.take_all()
+		await wait(0.3)
+		check(game.open_menu == null and t._crate.used, "taking everything closes the window and empties the crate")
 	check(t._pack_total() > pack0, "searching the crate fills the pack")
 	check(gift == "" or t._weapons().has(gift), "crate gives a weapon (%s)" % gift)
 	# the weapon-swap step passes with the controller's RB

@@ -47,7 +47,7 @@ const STEPS := [
 	["Getting around", "The camera", "Zoom the camera in and out with {zoom_in} and {zoom_out}."],
 	["Getting around", "Run", "Run with {sprint}. Running uses stamina (the teal bar); walk and it refills."],
 	["Exploring", "Go and look", "See the light by the field? Walk over to it."],
-	["Exploring", "Search", "There's an old crate here. Stand next to it and press {interact} to search it. Searching takes a moment."],
+	["Exploring", "Search", "There's an old crate here. Stand next to it and press {interact} to search it, then take what's inside with {ui_accept} ({ui_alt} takes everything)."],
 	["Your pack", "Open your pack", "Everything you find goes into your pack. Open it with {inventory}."],
 	["Your pack", "Use something", "Pick the water, food or a bandage and press {ui_accept} to use it. Watch your health and needs at the top left."],
 	["Your pack", "Weapons", "Switch to the Weapons tab with {tab_next}."],
@@ -232,7 +232,9 @@ func _process(delta: float) -> void:
 				_clear_marker()
 				_complete()
 		S_SEARCH:
-			if _crate == null or not is_instance_valid(_crate) or bool(_crate.get("used")):
+			# searched, and the loot window closed again
+			var looted: bool = _crate == null or not is_instance_valid(_crate) or bool(_crate.get("used")) or _crate.has_meta("left_items")
+			if looted and game.open_menu == null:
 				_complete()
 		S_PACK:
 			if game.open_menu is InventoryMenu:

@@ -196,6 +196,10 @@ func load_area(id: String, arrive: Vector2) -> void:
 		var it: Interactable = builder.interactables[iid]
 		if it.kind == "container" and GameState.is_container_looted(id, iid, int(it.data.get("respawn_days", 3))):
 			it.set_used(true)
+			var left: Dictionary = st.get("left", {}).get(iid, {})
+			if not left.is_empty():
+				it.set_meta("left_items", left.duplicate())
+				it.set_used(false)
 		if it.kind == "rescue" and GameState.roster.has(it.data.get("survivor", "")):
 			it.queue_free()
 			builder.interactables.erase(iid)
@@ -648,6 +652,10 @@ func _on_buildings_changed() -> void:
 func on_interact(it: Interactable, player: Player) -> void:
 	match it.kind:
 		"container":
+			if it.has_meta("left_items"):
+				# searched before, things left inside: open it straight away
+				_open_loot(it.id, it.get_meta("left_items"))
+				return
 			if it.used:
 				hud.toast("Already searched.", "info")
 				return
@@ -794,18 +802,40 @@ func receive_loot(cid: String, items: Dictionary) -> void:
 		hud.toast("Nothing useful.", "info")
 		mark_container_visual(cid)
 		return
-	var lines := {}
-	var left := {}
-	for it in items.keys():
-		var got := local_player.add_to_pack(it, int(items[it]))
-		if got > 0:
-			lines[it] = got
-		if got < int(items[it]):
-			left[it] = int(items[it]) - got
-		GameState.stats["items_found"] = int(GameState.stats.get("items_found", 0)) + got
-	Audio.sfx("pickup", -2)
-	hud.loot_popup(lines, left)
 	mark_container_visual(cid)
+	Audio.sfx("pickup", -6)
+	_open_loot(cid, items)
+
+
+## The container's contents in a window: you take things into the pack
+## yourself (loot_menu.gd); what you leave stays inside.
+func _open_loot(cid: String, items: Dictionary) -> void:
+	var label := "Container"
+	if builder and builder.interactables.has(cid):
+		label = str(builder.interactables[cid].data.get("kind", "container"))
+	show_menu(load("res://scripts/ui/loot_menu.gd").new().setup(cid, items, label))
+
+
+## Called when the loot window closes: leftovers stay in the container (and
+## in the save), an emptied one is done.
+func container_closed(cid: String, left: Dictionary, took: Dictionary) -> void:
+	var st := GameState.area_state(area_id)
+	if not st.has("left"):
+		st["left"] = {}
+	var it: Interactable = builder.interactables.get(cid) if builder else null
+	if left.is_empty():
+		st["left"].erase(cid)
+		if it:
+			it.remove_meta("left_items") if it.has_meta("left_items") else null
+			it.set_used(true)
+	else:
+		st["left"][cid] = left.duplicate()
+		if it:
+			it.set_meta("left_items", left.duplicate())
+			it.set_used(false)
+	GameState.mark_dirty()
+	if not took.is_empty():
+		hud.loot_popup(took, {})
 
 
 func mark_container_visual(cid: String) -> void:
