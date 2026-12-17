@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.3.7",
+  "build": 12,
+  "notes": [
+   "Download screen shows the full size and when it's finished",
+   "Homes and shops are furnished: kitchens, beds, couches, TVs, shelving, counters",
+   "Sidewalks, curbs, road shoulders and parking lots; ground blends naturally",
+   "Walls turn see-through with the roof when you're inside",
+   "New street props, vehicles and blood from the Zombie Apocalypse kit",
+   "HELP and name tags are bigger and easy to read"
+  ]
+ },
+ {
   "version": "0.3.6",
   "build": 11,
   "notes": [
