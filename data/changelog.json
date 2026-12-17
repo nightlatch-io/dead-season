@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.9",
+  "build": 14,
+  "notes": [
+   "Chop down trees with an axe for wood and firewood",
+   "No spoken description when arriving in an area",
+   "Zombies no longer go flying when hit"
+  ]
+ },
+ {
   "version": "0.3.8",
   "build": 13,
   "notes": [
