@@ -61,3 +61,6 @@ Godot Engine 4.8 (MIT).
 ## Steam library artwork
 `assets/steam/` is our own: renders of the game, graded and lettered by
 `tools/gen_steam_art.py` with the title font (SIL OFL, see `assets/fonts/OFL.txt`). CC0.
+
+## Quaternius: Zombie Apocalypse Kit (CC0)
+Street props, vehicles and blood decals in `assets/models/zkit/`, by Quaternius (https://quaternius.com), public domain (CC0). Obtained via the GDevelop asset store mirror.

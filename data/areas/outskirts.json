@@ -210,7 +210,8 @@
       0,
       -60
      ],
-     "width": 7
+     "width": 7,
+     "shoulder": 1.5
     },
     {
      "type": "road",
@@ -222,7 +223,8 @@
       40,
       -8
      ],
-     "width": 5
+     "width": 5,
+     "shoulder": 1.2
     },
     {
      "type": "gas_station",
@@ -254,7 +256,7 @@
       -32,
       22
      ],
-     "rot": 20,
+     "rot": 90,
      "size": [
       9,
       8
@@ -270,7 +272,7 @@
       -36,
       -6
      ],
-     "rot": -10,
+     "rot": 90,
      "size": [
       8,
       7
@@ -415,6 +417,150 @@
       -38
      ],
      "rot": 180
+    },
+    {
+     "type": "zkit",
+     "model": "container_red",
+     "pos": [
+      -26,
+      -22
+     ],
+     "rot": 15,
+     "col": [
+      5.7,
+      2.6,
+      2.6
+     ],
+     "radius": 3.2
+    },
+    {
+     "type": "zkit",
+     "model": "container_green",
+     "pos": [
+      -27,
+      -28
+     ],
+     "rot": 10,
+     "col": [
+      5.7,
+      2.6,
+      2.6
+     ],
+     "radius": 3.2
+    },
+    {
+     "type": "zkit",
+     "model": "traffic_barrier_1",
+     "pos": [
+      -2,
+      -50
+     ],
+     "rot": 0,
+     "col": [
+      1.5,
+      1.1,
+      0.8
+     ],
+     "radius": 1.2
+    },
+    {
+     "type": "zkit",
+     "model": "traffic_barrier_1",
+     "pos": [
+      2,
+      -50
+     ],
+     "rot": 0,
+     "col": [
+      1.5,
+      1.1,
+      0.8
+     ],
+     "radius": 1.2
+    },
+    {
+     "type": "zkit",
+     "model": "town_sign",
+     "pos": [
+      6,
+      50
+     ],
+     "rot": 180,
+     "col": [
+      1.0,
+      5.0,
+      1.0
+     ],
+     "radius": 2.0
+    },
+    {
+     "type": "zkit",
+     "model": "wheels_stack",
+     "pos": [
+      -20,
+      6
+     ],
+     "col": [
+      0.6,
+      0.6,
+      0.6
+     ],
+     "radius": 0.6
+    },
+    {
+     "type": "car",
+     "pos": [
+      16,
+      -8
+     ],
+     "rot": 95,
+     "model": "vehicle_pickup"
+    },
+    {
+     "type": "lot",
+     "pos": [
+      -9,
+      2
+     ],
+     "size": [
+      14,
+      11
+     ],
+     "rot": 90,
+     "surface": "concrete"
+    },
+    {
+     "type": "lot",
+     "pos": [
+      -16.5,
+      22
+     ],
+     "size": [
+      22,
+      3
+     ]
+    },
+    {
+     "type": "lot",
+     "pos": [
+      -19,
+      -6
+     ],
+     "size": [
+      26,
+      3
+     ]
+    },
+    {
+     "type": "lot",
+     "pos": [
+      22,
+      -10.2
+     ],
+     "size": [
+      3,
+      1.6
+     ]
     }
    ],
    "scatter": [

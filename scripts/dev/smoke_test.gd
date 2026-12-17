@@ -78,6 +78,34 @@ func _title_focus() -> void:
 	check(f != null and title.menu.is_ancestor_of(f), "title menu gets focus back after panels close")
 
 
+## The update window follows a download through to the end and shows its
+## full size (the updater itself isn't touched: its state is faked here).
+func _update_progress() -> void:
+	var up: Control = load("res://scripts/ui/update_panel.gd").new()
+	get_tree().root.add_child(up)
+	await get_tree().process_frame
+	up.set_process(false)
+	up._manifest = {"build": Updater.current_build + 1, "version": "9.9.9"}
+	up._expected = 9.6 * 1048576.0
+	up._phase = ""
+	var keep_status: String = Updater.status
+	var keep_ready: bool = Updater.update_ready
+	Updater.status = "Downloading update..."
+	up._process(0.1)
+	check(up._lines[-1].contains("of 9.6 MB"), "update window shows the full download size: " + up._lines[-1])
+	Updater.status = "Checking update..."
+	up._process(0.1)
+	Updater.status = ""
+	Updater.update_ready = true
+	up._process(0.1)
+	var all := "\n".join(up._lines)
+	check(all.contains("Downloaded 9.6 MB of 9.6 MB (100%)") and all.contains("Checked") and up._phase == "ready", "update window shows when the download is done and checked")
+	Updater.status = keep_status
+	Updater.update_ready = keep_ready
+	up.queue_free()
+	await get_tree().process_frame
+
+
 func _game_focus() -> void:
 	for pair in [["pack", InventoryMenu], ["stash", StashMenu], ["planning table", HomesteadMenu], ["journal", JournalMenu],
 			["road", TravelMenu], ["pause", PauseMenu]]:
@@ -221,6 +249,7 @@ func run() -> void:
 	main.to_title()
 	await wait(1.0)
 	await _title_focus()
+	await _update_progress()
 	main.new_game("mara")
 	await wait(1.0)
 	game = get_tree().get_first_node_in_group("game_world")

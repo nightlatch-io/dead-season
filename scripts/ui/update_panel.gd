@@ -18,6 +18,8 @@ var _status: Label
 var _notes: RichTextLabel
 var _restart: Button
 var _manifest := {}
+var _expected := 0.0     # download size from the manifest (GitHub's redirect often hides it)
+var _got := 0.0          # bytes seen so far
 
 
 func _init() -> void:
@@ -172,10 +174,12 @@ func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByt
 	var plat := "windows" if OS.get_name() == "Windows" else "linux"
 	var patch = m.get("patches", {}).get(plat)
 	if patch is Dictionary and int(m.get("base_build", -1)) == Updater.base_build:
-		_log_ok("Update %s found: a small patch, %s." % [m.get("version", ""), _mb(float(patch.get("size", 0)))])
+		_expected = float(patch.get("size", 0))
+		_log_ok("Update %s found: a small patch, %s." % [m.get("version", ""), _mb(_expected)])
 	else:
 		var full = m.get("full", {}).get(plat, {})
-		_log_ok("Update %s found: a full download of the game, %s." % [m.get("version", ""), _mb(float(full.get("size", 0)))])
+		_expected = float(full.get("size", 0))
+		_log_ok("Update %s found: a full download of the game, %s." % [m.get("version", ""), _mb(_expected)])
 	var hist: Array = m.get("history", [])
 	var lines := ""
 	for e in hist:
@@ -219,6 +223,11 @@ func _process(_d: float) -> void:
 		return
 	if Updater.update_ready:
 		if _phase != "ready":
+			_finish_download_line()
+			if _phase != "verify":
+				_log_ok("Checked: the download is complete and intact (SHA-256 checksum).")
+			else:
+				_log_ok("Checked: the download is complete and intact (SHA-256 checksum).", true)
 			_phase = "ready"
 			_log_ok("Downloaded and checked. Installed; it starts the next time the game opens.")
 		_status.text = "Version %s is ready. Restart to play it." % _manifest.get("version", "")
@@ -227,15 +236,19 @@ func _process(_d: float) -> void:
 			_restart.grab_focus()
 	elif Updater.status.begins_with("Downloading"):
 		var h: HTTPRequest = Updater._http
-		var got := float(h.get_downloaded_bytes()) if h else 0.0
-		var total := float(h.get_body_size()) if h else -1.0
-		var line := "…  Downloading: %s of %s (%d%%)." % [_mb(got), _mb(total), int(100.0 * got / total)] if total > 0 else "…  Downloading: %s so far." % _mb(got)
+		var got := float(h.get_downloaded_bytes()) if h and is_instance_valid(h) else _got
+		var total := float(h.get_body_size()) if h and is_instance_valid(h) else -1.0
+		if total <= 0.0:
+			total = _expected
+		_got = maxf(_got, got)
+		var line := "…  Downloading: %s of %s (%d%%)." % [_mb(_got), _mb(total), mini(99, int(100.0 * _got / total))] if total > 0 else "…  Downloading: %s so far." % _mb(_got)
 		_log(line, _phase == "download")
 		_phase = "download"
 		_status.text = "Downloading version %s. You can keep playing." % _manifest.get("version", "")
 		_check_t = 0.0
 	elif Updater.status.begins_with("Checking"):
 		if _phase != "verify":
+			_finish_download_line()
 			_phase = "verify"
 			_log("…  Checking the download is complete and intact (SHA-256 checksum).")
 		_check_t = 0.0
@@ -245,6 +258,17 @@ func _process(_d: float) -> void:
 		_status.text = "Couldn't update right now. You can keep playing this version."
 	elif not Updater._enabled():
 		_status.text = "Version %s is out. Download it from the GitHub releases page." % _manifest.get("version", "")
+
+
+## The download is over (the updater moved on to checking or finished):
+## turn the running "…  Downloading" line into a finished one with the full size.
+func _finish_download_line() -> void:
+	var size := _expected if _expected > 0.0 else _got
+	var done := "Downloaded %s of %s (100%%)." % [_mb(size), _mb(size)]
+	if _phase == "download":
+		_log_ok(done, true)
+	elif _phase == "":
+		_log_ok(done)
 
 
 func _restart_game() -> void:

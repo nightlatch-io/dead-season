@@ -13,6 +13,7 @@ var palisade: Node3D
 var heat: Array = []          # [Vector3, radius]
 var nests: Dictionary = {}
 var avoid_points: Array = []  # [Vector2, radius]
+var _interactables: Array = []
 var roads: Array = []         # [from, to, half_width]
 var footprints: Array = []    # minimap: [center Vector2, size Vector2, rot_deg, kind]
 const FOOTPRINT := {"house": [8, 8], "shop": [10, 8], "barn": [10, 14], "church": [10, 18], "gas_station": [14, 10], "bus": [3, 11], "car": [2, 4.4], "bandstand": [8, 8]}
@@ -44,7 +45,10 @@ func build(def: Dictionary) -> Node3D:
 	_ground(size, def.get("ground", "farmland"))
 	for p in def.get("props", []):
 		if p.get("type") == "road":
-			roads.append([_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)) / 2.0])
+			# [from, to, half width incl. sidewalks/shoulders, half carriageway, edge width]
+			var edge := float(p.get("sidewalk", p.get("shoulder", 0.0)))
+			roads.append([_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)) / 2.0 + edge, float(p.get("width", 5)) / 2.0, edge])
+	_interactables = def.get("interactables", [])
 	for p in def.get("props", []):
 		_prop(p)
 	for it in def.get("interactables", []):
@@ -188,6 +192,20 @@ static func _perimeter_point(size: Vector2, t: float) -> Vector2:
 	return Vector2(-hx, hz - d)
 
 
+## Tell Props which spots inside this building furniture must leave clear
+## (containers, survivors, notes), in the building's own coordinates.
+func _set_interior_avoid(p: Dictionary) -> void:
+	var c := _v2(p.get("pos", [0, 0]))
+	var yaw := deg_to_rad(float(p.get("rot", 0)))
+	var pts: Array = []
+	for it in _interactables:
+		var d: Vector2 = _v2(it.get("pos", [0, 0])) - c
+		if d.length() < 14.0:
+			# world -> local: undo the building's yaw (Godot yaw turns +z toward +x)
+			pts.append(Vector2(d.x * cos(yaw) - d.y * sin(yaw), d.x * sin(yaw) + d.y * cos(yaw)))
+	Props.interior_avoid = pts
+
+
 func _place(n: Node3D, p: Dictionary, parent: Node3D = null) -> void:
 	n.position = _v3(p.get("pos", [0, 0]))
 	n.rotation_degrees.y = float(p.get("rot", 0))
@@ -205,17 +223,38 @@ func _prop(p: Dictionary) -> void:
 		"road":
 			var rd := Props.road(_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)), p.get("style", "asphalt"))
 			root.add_child(rd)
+			if p.has("sidewalk") or p.has("shoulder"):
+				var me := -1
+				for i in roads.size():
+					if roads[i][0] == _v2(p["from"]) and roads[i][1] == _v2(p["to"]):
+						me = i
+				root.add_child(Props.road_edges(_v2(p["from"]), _v2(p["to"]), float(p.get("width", 5)),
+					float(p.get("sidewalk", 0.0)), float(p.get("shoulder", 0.0)), roads, me))
+			return
+		"lot":
+			_place(Props.lot(p), p, root)
 			return
 		"plaza":
 			var pz := Props.plaza(p)
 			_place(pz, p, root)
 			return
 		"house":
+			_set_interior_avoid(p)
 			_place(Props.house(p), p); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.75
 		"shop":
+			_set_interior_avoid(p)
 			_place(Props.shop(p), p); big = maxf(float(p.get("size", [8, 8])[0]), float(p.get("size", [8, 8])[1])) * 0.75
 		"barn":
 			_place(Props.barn(p), p); big = 10
+		"zkit":
+			# a placed Zombie Apocalypse kit model (CC0): containers, barriers, couches...
+			var zm := Props.zkit(p.get("model", "barrel"))
+			if zm == null:
+				return
+			var cs: Array = p.get("col", [])
+			if cs.size() == 3:
+				Props.col_box(Props.body(zm), Vector3(cs[0], cs[1], cs[2]), Vector3(0, float(cs[1]) / 2, 0))
+			_place(zm, p); big = float(p.get("radius", 1.0))
 		"street_sign":
 			# stop / no parking / warning signs and traffic lights (Modular Street kit, CC0)
 			var kind: String = p.get("model", "Sign_Stop")

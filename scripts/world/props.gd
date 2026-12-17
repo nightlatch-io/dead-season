@@ -198,7 +198,25 @@ static func house(d: Dictionary) -> Node3D:
 		box(porch_roof, Vector3(w * 0.72, 0.15, 2.2), Vector3(0, 2.95, dp / 2 + 1.1), Mats.roof(roof_c), Vector3(-8, 0, 0))
 	if d.has("label"):
 		label3d(root, d["label"], Vector3(0, minf(h - 0.6, 3.6), dp / 2 + 0.35), 64)
+	var kind: String = d.get("interior", _interior_kind(d))
+	if kind != "none":
+		load("res://scripts/world/furnish.gd").furnish(root, kind, w, dp, r, ruined, interior_avoid, 0.4 if kit else 0.25)
+	interior_avoid = []
 	return root
+
+
+## Local-space spots (Vector2, x/z) inside the next building that furniture
+## must keep clear: containers, survivors, notes. Set by AreaBuilder.
+static var interior_avoid: Array = []
+
+
+static func _interior_kind(d: Dictionary) -> String:
+	var l: String = str(d.get("label", "")).to_upper()
+	for k in [["PHARMACY", "pharmacy"], ["HARDWARE", "hardware"], ["PAWN", "pawn"], ["BANK", "bank"],
+			["BAKERY", "bakery"], ["AUTO", "garage"], ["FUEL", "grocery"], ["STORE", "grocery"], ["RECTORY", "home"]]:
+		if l.contains(k[0]):
+			return k[1]
+	return "home" if l == "" else "grocery"
 
 
 static func _wall(root: Node3D, b: StaticBody3D, center: Vector3, length: float, h: float, t: float, mat: Material, ruined: bool, r: RandomNumberGenerator, rot := 0.0) -> void:
@@ -353,13 +371,14 @@ static func barn(d: Dictionary) -> Node3D:
 	dd["roof"] = "#2a2a2a"
 	dd["height"] = 6.5
 	dd["porch"] = false
+	dd["interior"] = "none"
 	var root := house(dd)
 	return root
 
 
 static func church(_d: Dictionary) -> Node3D:
 	var root := Node3D.new()
-	var nave := house({"size": [14, 20], "height": 8, "wall": "#5e5a54", "roof": "#22242a", "porch": false})
+	var nave := house({"size": [14, 20], "height": 8, "wall": "#5e5a54", "roof": "#22242a", "porch": false, "interior": "none"})
 	root.add_child(nave)
 	# stained glass glow
 	for z in [-6, 0, 6]:
@@ -413,7 +432,7 @@ static func bandstand(_d: Dictionary) -> Node3D:
 	return root
 
 
-const CAR_MODELS := ["NormalCar1", "NormalCar2", "SUV", "SportsCar", "NormalCar1", "SUV"]
+const CAR_MODELS := ["NormalCar1", "NormalCar2", "SUV", "SportsCar", "NormalCar1", "SUV", "vehicle_pickup", "vehicle_truck"]
 const CAR_PAINT := [Color(0.36, 0.13, 0.1), Color(0.16, 0.23, 0.31), Color(0.52, 0.5, 0.45), Color(0.2, 0.28, 0.2),
 	Color(0.13, 0.13, 0.14), Color(0.55, 0.45, 0.25), Color(0.6, 0.6, 0.58)]
 
@@ -425,7 +444,8 @@ static func car(d: Dictionary) -> Node3D:
 	var r := rng_for(int(d.get("pos", [0, 0])[0] * 13 + d.get("pos", [0, 0])[1] * 7))
 	var wrecked: bool = d.get("wrecked", false)
 	var kind: String = d.get("model", CAR_MODELS[r.randi() % CAR_MODELS.size()])
-	var m := model("res://assets/models/cars/%s.fbx" % kind)
+	var kit_vehicle := kind.begins_with("vehicle_")
+	var m := model(ZKIT + kind + ".glb") if kit_vehicle else model("res://assets/models/cars/%s.fbx" % kind)
 	var b := body(root)
 	if m == null:
 		col_box(b, Vector3(1.9, 1.6, 4.4), Vector3(0, 0.8, 0))
@@ -437,6 +457,19 @@ static func car(d: Dictionary) -> Node3D:
 	root.add_child(shell)
 	shell.add_child(m)
 	m.rotation_degrees.y = 180.0   # models face +Z: turn them to the game's -Z forward
+	if kit_vehicle:
+		_weather(m, Color(0.5, 0.46, 0.42) if wrecked else Color(0.6, 0.56, 0.5))
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if wrecked:
+			shell.rotation_degrees = Vector3(r.randf_range(-3, 3), 0, r.randf_range(-5, 5))
+			shell.position.y = -0.1
+			var bd := zkit("blood_1")
+			if bd:
+				bd.position = Vector3(1.4, 0.02, 0.5)
+				root.add_child(bd)
+		col_box(b, Vector3(2.4, 2.2, 5.3), Vector3(0, 1.1, 0))
+		return root
 	if wrecked:
 		shell.rotation_degrees = Vector3(r.randf_range(-3, 3), 0, r.randf_range(-5, 5))
 		shell.position.y = -0.12   # flat tyres
@@ -627,6 +660,95 @@ static func road(from: Vector2, to: Vector2, width: float, style: String) -> Nod
 			var p := from.lerp(to, (i + 0.5) / n)
 			var dash := box(root, Vector3(0.18, 0.045, 2.5), Vector3(p.x, 0.03, p.y), Mats.painted("paint", Color(0.55, 0.48, 0.25), Color(0.3, 0.28, 0.2), {"grime": 0.7}), Vector3(0, rad_to_deg(atan2(dir.x, dir.y)), 0))
 			dash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
+
+
+## Curbs and sidewalks (town) or gravel shoulders and edge lines (country)
+## along a road. Where another road crosses, the strip stops: at the other
+## carriageway, and for earlier roads also at its sidewalks, so corners are
+## paved once (no flicker from two slabs in one place).
+static func road_edges(from: Vector2, to: Vector2, width: float, sidewalk: float, shoulder: float, roads: Array, me: int) -> Node3D:
+	var root := Node3D.new()
+	var dir := (to - from).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var length := from.distance_to(to)
+	var yaw := rad_to_deg(atan2(dir.x, dir.y))
+	var walk := Mats.painted("cobble", Color(0.46, 0.44, 0.4), Color(0.32, 0.3, 0.27), {"grime": 0.5, "noise_scale": 1.2})
+	var curb := Mats.painted("curb", Color(0.55, 0.53, 0.49), Color(0.36, 0.34, 0.31), {"grime": 0.6, "roughness_base": 0.9})
+	var gravel := Mats.painted("road_dirt", Color(0.36, 0.32, 0.27), Color(0.24, 0.21, 0.18), {"grime": 0.5, "noise_scale": 0.6})
+	var line := Mats.painted("paint_white", Color(0.62, 0.6, 0.55), Color(0.35, 0.34, 0.31), {"grime": 0.75})
+	var edge := sidewalk if sidewalk > 0.0 else shoulder
+	for sgn in [-1.0, 1.0]:
+		var off := width / 2.0 + edge / 2.0
+		# walk along this strip in 0.5 m steps, cutting it where roads cross
+		var runs: Array = []
+		var start := -1.0
+		var t := 0.0
+		while t <= length + 0.001:
+			var p: Vector2 = from + dir * t + side * sgn * off
+			var free := true
+			for j in roads.size():
+				if j == me:
+					continue
+				var rj: Array = roads[j]
+				var reach: float = rj[2] if (j < me and sidewalk > 0.0) else rj[3]
+				if _seg_dist(p, rj[0], rj[1]) < reach:
+					free = false
+			if free and start < 0.0:
+				start = t
+			elif not free and start >= 0.0:
+				runs.append([start, t])
+				start = -1.0
+			t += 0.5
+		if start >= 0.0:
+			runs.append([start, length])
+		for rn in runs:
+			var l: float = rn[1] - rn[0]
+			if l < 0.6:
+				continue
+			var c: Vector2 = from + dir * ((rn[0] + rn[1]) / 2.0)
+			if sidewalk > 0.0:
+				var sc: Vector2 = c + side * sgn * (width / 2.0 + sidewalk / 2.0)
+				var slab := box(root, Vector3(sidewalk, 0.1, l), Vector3(sc.x, 0.05, sc.y), walk, Vector3(0, yaw, 0))
+				slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var cc: Vector2 = c + side * sgn * (width / 2.0 + 0.12)
+				box(root, Vector3(0.24, 0.16, l), Vector3(cc.x, 0.08, cc.y), curb, Vector3(0, yaw, 0))
+			else:
+				var gc: Vector2 = c + side * sgn * (width / 2.0 + shoulder / 2.0)
+				var g := box(root, Vector3(shoulder, 0.03, l), Vector3(gc.x, 0.012, gc.y), gravel, Vector3(0, yaw, 0))
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var lc: Vector2 = c + side * sgn * (width / 2.0 - 0.3)
+				var ln := box(root, Vector3(0.14, 0.045, l), Vector3(lc.x, 0.03, lc.y), line, Vector3(0, yaw, 0))
+				ln.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
+
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+
+## A paved lot: a shop forecourt or a parking lot (size, "surface": asphalt or
+## concrete, "stalls": painted bays along the far edge).
+static func lot(d: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var sz: Array = d.get("size", [12, 8])
+	var w := float(sz[0])
+	var dp := float(sz[1])
+	var conc: bool = d.get("surface", "asphalt") == "concrete"
+	var m := Mats.painted("cobble", Color(0.44, 0.42, 0.38), Color(0.3, 0.28, 0.25), {"grime": 0.55, "noise_scale": 1.2}) if conc \
+		else Mats.painted("road_asphalt", Color(0.2, 0.2, 0.2), Color(0.25, 0.24, 0.22), {"grime": 0.55, "noise_scale": 0.25, "roughness_base": 0.9})
+	var slab := box(root, Vector3(w, 0.06, dp), Vector3(0, 0.03, 0), m)
+	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var n := int(d.get("stalls", 0))
+	if n > 0:
+		var line := Mats.painted("paint_white", Color(0.62, 0.6, 0.55), Color(0.35, 0.34, 0.31), {"grime": 0.75})
+		var bay := w / n
+		for i in n + 1:
+			var x := -w / 2.0 + i * bay
+			var ln := box(root, Vector3(0.12, 0.065, 4.8), Vector3(clampf(x, -w / 2 + 0.1, w / 2 - 0.1), 0.035, -dp / 2.0 + 2.6), line)
+			ln.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 
@@ -829,7 +951,14 @@ static func bodies(d: Dictionary) -> Node3D:
 		holder.add_child(rig)
 		rig.build({"cloth": "#" + c.to_html(false), "skin": "#7a7466"}, r.randf() < 0.5, 1.0, r.randi())
 		rig.tree_entered.connect(func(): rig.die.call_deferred(), CONNECT_ONE_SHOT)
-		# an uneven pool: one main splat and a few smaller ones running off it
+		# a blood decal under the body (kit), else painted splats
+		var decal := zkit("blood_%d" % r.randi_range(1, 3))
+		if decal:
+			decal.position = Vector3(0, -0.11, 0.2)
+			decal.rotation_degrees.y = r.randf() * 360.0
+			decal.scale = Vector3.ONE * r.randf_range(0.6, 0.9)
+			holder.add_child(decal)
+			continue
 		for k in r.randi_range(2, 4):
 			var rad := 0.55 if k == 0 else r.randf_range(0.15, 0.32)
 			var off := Vector3(0, 0, 0.3) if k == 0 else Vector3(r.randf_range(-0.7, 0.7), 0, r.randf_range(-0.4, 1.1))
@@ -1001,7 +1130,59 @@ static func bush(r: RandomNumberGenerator, leaf_density: float) -> Node3D:
 const CLUTTER := ["Barrel", "Bucket_Wooden_1", "Bucket_Metal", "FarmCrate_Empty", "Crate_Wooden", "Bag", "Pot_1", "Vase_Rubble_Medium", "Stool", "Chair_1"]
 
 
+## Street junk from Quaternius' Zombie Apocalypse kit (CC0, textured).
+const ZKIT := "res://assets/models/zkit/"
+const ZKIT_JUNK := ["trash_bag_1", "trash_bag_2", "trash_bag_1", "traffic_cone_1", "traffic_cone_2", "cinder_block",
+	"pallet", "pallet_broken", "barrel", "wheel", "wheels_stack", "pipes", "plastic_barrier"]
+
+
+## A Zombie Apocalypse kit model, slightly dulled to sit with the painted look.
+static func zkit(name: String) -> Node3D:
+	var m := model(ZKIT + name + ".glb")
+	if m == null:
+		return null
+	var root := Node3D.new()
+	root.add_child(m)
+	_weather(m, Color(0.45, 0.32, 0.3) if name.begins_with("blood") else Color(0.74, 0.7, 0.64))
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if name.begins_with("blood"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
+
+
+static var _weathered: Dictionary = {}
+
+
+## The kit's bright, clean colours, dulled and roughened so they sit in a dead
+## town: each textured material gets a darker, desaturating tint (cached).
+static func _weather(m: Node, tint: Color) -> void:
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.get_active_material(i)
+			if not (src is StandardMaterial3D):
+				continue
+			var key := "%d|%s" % [src.get_instance_id(), tint.to_html()]
+			if not _weathered.has(key):
+				var dm: StandardMaterial3D = src.duplicate()
+				dm.albedo_color = dm.albedo_color * tint
+				dm.roughness = maxf(dm.roughness, 0.85)
+				dm.metallic_specular = 0.25
+				_weathered[key] = dm
+			mi.set_surface_override_material(i, _weathered[key])
+
+
 static func debris(r: RandomNumberGenerator) -> Node3D:
+	if r.randf() < 0.6:
+		var zm := zkit(ZKIT_JUNK[r.randi() % ZKIT_JUNK.size()])
+		if zm:
+			zm.get_child(0).rotation_degrees.y = r.randf() * 360.0
+			if r.randf() < 0.2:
+				zm.get_child(0).rotation_degrees.x = 90.0   # knocked over
+				zm.get_child(0).position.y = 0.2
+			return zm
 	if r.randf() < 0.45:
 		var pm := prop_model(CLUTTER[r.randi() % CLUTTER.size()])
 		if pm:

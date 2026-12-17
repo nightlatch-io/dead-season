@@ -191,7 +191,8 @@
       0,
       60
      ],
-     "width": 4
+     "width": 4,
+     "shoulder": 1.0
     },
     {
      "type": "road",
@@ -370,6 +371,15 @@
      ],
      "rot": 120,
      "radius": 1.2
+    },
+    {
+     "type": "car",
+     "pos": [
+      -34,
+      -2
+     ],
+     "rot": 40,
+     "model": "vehicle_truck"
     }
    ],
    "scatter": [

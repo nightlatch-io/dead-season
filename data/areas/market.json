@@ -42,8 +42,8 @@
      "type": "rescue",
      "survivor": "wren",
      "pos": [
-      20,
-      22
+      36,
+      16
      ],
      "label": "Wren Ashby (hiding in the hardware store)"
     },
@@ -52,7 +52,7 @@
      "survivor": "karen",
      "pos": [
       -14,
-      -19
+      -14.5
      ],
      "label": "Karen Brooks (locked in the pharmacy)"
     },
@@ -60,8 +60,8 @@
      "type": "nest",
      "id": "mkt_nest1",
      "pos": [
-      2,
-      -26
+      12.5,
+      -27
      ],
      "hp": 450,
      "spawn": {
@@ -90,7 +90,7 @@
      "kind": "cabinet",
      "pos": [
       -16,
-      -14
+      -9.5
      ],
      "loot_table": "shop",
      "respawn_days": 4
@@ -101,7 +101,7 @@
      "kind": "cabinet",
      "pos": [
       -12,
-      -16
+      -11.5
      ],
      "loot_table": "shop",
      "respawn_days": 4
@@ -112,7 +112,7 @@
      "kind": "fridge",
      "pos": [
       -20,
-      -16
+      -11.5
      ],
      "loot_table": "kitchen",
      "respawn_days": 4
@@ -123,7 +123,7 @@
      "kind": "cabinet",
      "pos": [
       14,
-      -16
+      -11.5
      ],
      "loot_table": "pharmacy",
      "respawn_days": 5
@@ -134,7 +134,7 @@
      "kind": "cabinet",
      "pos": [
       18,
-      -14
+      -9.5
      ],
      "loot_table": "pharmacy",
      "respawn_days": 5
@@ -144,8 +144,8 @@
      "id": "mkt_hw1",
      "kind": "crate",
      "pos": [
-      16,
-      18
+      32,
+      12
      ],
      "loot_table": "hardware",
      "respawn_days": 4
@@ -155,8 +155,8 @@
      "id": "mkt_hw2",
      "kind": "crate",
      "pos": [
-      24,
-      18
+      40,
+      12
      ],
      "loot_table": "hardware",
      "respawn_days": 4
@@ -167,7 +167,7 @@
      "kind": "safe",
      "pos": [
       -16,
-      18
+      11.5
      ],
      "loot_table": "gunsafe",
      "respawn_days": 0
@@ -178,7 +178,7 @@
      "kind": "car",
      "pos": [
       -30,
-      4
+      3.6
      ],
      "loot_table": "car",
      "respawn_days": 6
@@ -189,7 +189,7 @@
      "kind": "car",
      "pos": [
       6,
-      6
+      2
      ],
      "loot_table": "car",
      "respawn_days": 6
@@ -197,8 +197,8 @@
     {
      "type": "note",
      "pos": [
-      -24,
-      -6
+      -30,
+      -8
      ],
      "text": "Chalk on the bank's steps:\n\n'MILL ST IS LOST. THEY NEST IN THE BAKERY AND THE BANDSTAND. WREN - STAY ON THE ROOF.'"
     }
@@ -214,7 +214,9 @@
       60,
       0
      ],
-     "width": 9
+     "width": 10,
+     "sidewalk": 3.5,
+     "style": "asphalt"
     },
     {
      "type": "road",
@@ -226,24 +228,26 @@
       0,
       60
      ],
-     "width": 7
+     "width": 8,
+     "sidewalk": 3,
+     "style": "asphalt"
     },
     {
      "type": "plaza",
      "pos": [
-      0,
-      0
+      18,
+      20
      ],
      "size": [
-      22,
-      22
+      18,
+      20
      ]
     },
     {
      "type": "shop",
      "pos": [
       -16,
-      -18
+      -13.5
      ],
      "rot": 0,
      "size": [
@@ -259,7 +263,7 @@
      "type": "shop",
      "pos": [
       16,
-      -18
+      -13.5
      ],
      "rot": 0,
      "size": [
@@ -274,8 +278,8 @@
     {
      "type": "shop",
      "pos": [
-      20,
-      20
+      36,
+      14
      ],
      "rot": 180,
      "size": [
@@ -291,7 +295,7 @@
      "type": "shop",
      "pos": [
       -16,
-      20
+      13.5
      ],
      "rot": 180,
      "size": [
@@ -306,10 +310,10 @@
     {
      "type": "shop",
      "pos": [
-      2,
-      -30
+      12.5,
+      -32
      ],
-     "rot": 0,
+     "rot": -90,
      "size": [
       12,
       10
@@ -324,7 +328,7 @@
      "type": "shop",
      "pos": [
       -36,
-      -18
+      -14
      ],
      "rot": 0,
      "size": [
@@ -355,8 +359,8 @@
     {
      "type": "house",
      "pos": [
-      38,
-      20
+      40,
+      36
      ],
      "rot": 180,
      "size": [
@@ -386,23 +390,23 @@
     {
      "type": "bandstand",
      "pos": [
-      0,
-      0
+      18,
+      20
      ]
     },
     {
      "type": "car",
      "pos": [
       -30,
-      4
+      3.6
      ],
-     "rot": 85
+     "rot": 90
     },
     {
      "type": "car",
      "pos": [
       6,
-      6
+      2
      ],
      "rot": 30,
      "wrecked": true
@@ -420,9 +424,9 @@
      "type": "car",
      "pos": [
       30,
-      -2
+      -3.6
      ],
-     "rot": 260
+     "rot": 270
     },
     {
      "type": "barricade",
@@ -444,35 +448,35 @@
      "type": "lamp",
      "pos": [
       -12,
-      -6
+      -7.6
      ]
     },
     {
      "type": "lamp",
      "pos": [
       12,
-      -6
+      -7.6
      ]
     },
     {
      "type": "lamp",
      "pos": [
       -12,
-      6
+      7.6
      ]
     },
     {
      "type": "lamp",
      "pos": [
-      12,
-      6
+      24,
+      7.6
      ]
     },
     {
      "type": "bodies",
      "pos": [
-      -4,
-      10
+      14,
+      16
      ],
      "count": 8
     },
@@ -503,8 +507,8 @@
      "type": "street_sign",
      "model": "TrafficLight",
      "pos": [
-      7,
-      7
+      5.8,
+      7.4
      ],
      "rot": 45
     },
@@ -512,8 +516,8 @@
      "type": "street_sign",
      "model": "TrafficLight",
      "pos": [
-      -7,
-      -7
+      -5.8,
+      -7.4
      ],
      "rot": 225
     },
@@ -521,26 +525,26 @@
      "type": "street_sign",
      "model": "Sign_Stop",
      "pos": [
-      -14,
-      6.5
+      -5.6,
+      10
      ],
-     "rot": 90
+     "rot": 180
     },
     {
      "type": "street_sign",
      "model": "Sign_Stop",
      "pos": [
-      14,
-      -6.5
+      5.6,
+      -10
      ],
-     "rot": 270
+     "rot": 0
     },
     {
      "type": "street_sign",
      "model": "Sign_NoParking",
      "pos": [
       -26,
-      -6
+      -7.6
      ],
      "rot": 90
     },
@@ -549,9 +553,164 @@
      "model": "Sign_NoParking",
      "pos": [
       28,
-      6
+      7.6
      ],
      "rot": 270
+    },
+    {
+     "type": "zkit",
+     "model": "fire_hydrant",
+     "pos": [
+      -10,
+      7.2
+     ],
+     "col": [
+      0.5,
+      0.8,
+      0.4
+     ],
+     "radius": 0.6
+    },
+    {
+     "type": "zkit",
+     "model": "fire_hydrant",
+     "pos": [
+      11,
+      -7.2
+     ],
+     "col": [
+      0.5,
+      0.8,
+      0.4
+     ],
+     "radius": 0.6
+    },
+    {
+     "type": "zkit",
+     "model": "traffic_barrier_1",
+     "pos": [
+      -48,
+      -1
+     ],
+     "rot": 90,
+     "col": [
+      1.5,
+      1.1,
+      0.8
+     ],
+     "radius": 1.2
+    },
+    {
+     "type": "zkit",
+     "model": "traffic_barrier_2",
+     "pos": [
+      -48,
+      2.5
+     ],
+     "rot": 80,
+     "col": [
+      1.5,
+      0.8,
+      0.8
+     ],
+     "radius": 1.2
+    },
+    {
+     "type": "zkit",
+     "model": "plastic_barrier",
+     "pos": [
+      46,
+      1
+     ],
+     "rot": 95,
+     "col": [
+      1.0,
+      0.6,
+      0.3
+     ],
+     "radius": 0.8
+    },
+    {
+     "type": "zkit",
+     "model": "couch",
+     "pos": [
+      -31,
+      28
+     ],
+     "rot": 160,
+     "col": [
+      3.0,
+      1.2,
+      1.2
+     ],
+     "radius": 1.6
+    },
+    {
+     "type": "zkit",
+     "model": "wheels_stack",
+     "pos": [
+      -28,
+      12
+     ],
+     "col": [
+      0.6,
+      0.6,
+      0.6
+     ],
+     "radius": 0.6
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      -30,
+      -7.6
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      30,
+      7.6
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      5.5,
+      -24
+     ]
+    },
+    {
+     "type": "lamp",
+     "pos": [
+      -5.5,
+      24
+     ]
+    },
+    {
+     "type": "lot",
+     "pos": [
+      -36,
+      -8.5
+     ],
+     "size": [
+      12,
+      1.2
+     ],
+     "surface": "concrete"
+    },
+    {
+     "type": "lot",
+     "pos": [
+      -46,
+      14
+     ],
+     "size": [
+      12,
+      10
+     ],
+     "rot": 180,
+     "stalls": 4
     }
    ],
    "scatter": [
