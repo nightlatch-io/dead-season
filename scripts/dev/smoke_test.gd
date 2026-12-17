@@ -291,6 +291,47 @@ func _stash_take() -> void:
 	await wait(0.15)
 	var f3 := get_viewport().gui_get_focus_owner()
 	check(f3 != null and m.is_ancestor_of(f3), "stash: and can move down the list (%s)" % f3)
+	# random back-and-forth: for every item, backpack + stash must always add up
+	# to the same total, and the numbers on screen must match the real ones
+	var items := ["bandage", "canned_beans", "bottled_water", "cloth", "fresh_produce", "raw_meat", "firewood"]
+	for it in items:
+		GameState.add_to_stash(it, 6)
+	var tot := {}
+	for it in items:
+		tot[it] = GameState.stash_count(it) + int(p.state()["pack"].get(it, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var bad := ""
+	for step in 300:
+		var it: String = items[rng.randi() % items.size()]
+		var r := rng.randi() % 10
+		if r < 4:
+			m._move(it, "stash", 1)
+		elif r < 8:
+			m._move(it, "pack", 1)
+		elif r == 8:
+			m._move(it, "stash" if rng.randi() % 2 == 0 else "pack", 9999)
+		else:
+			m._deposit_all()
+		await get_tree().process_frame
+		for k in items:
+			var now := GameState.stash_count(k) + int(p.state()["pack"].get(k, 0))
+			if now != int(tot[k]) and bad == "":
+				bad = "step %d: %s total %d, expected %d" % [step, k, now, tot[k]]
+	check(bad == "", "stash: 300 random moves, every item's backpack + stash total stays exact " + bad)
+	await wait(0.2)
+	var shown_ok := true
+	for row in m.right.get_children() + m.left.get_children():
+		if row.is_queued_for_deletion():
+			continue
+		for c in row.get_children():
+			if c is Button and c.has_meta("item"):
+				var k: String = c.get_meta("item")
+				var real := GameState.stash_count(k) if m.right.is_ancestor_of(c) else int(p.state()["pack"].get(k, 0))
+				if not c.text.ends_with("×%d" % real):
+					shown_ok = false
+					print("MISMATCH ", c.text, " real ", real)
+	check(shown_ok, "stash: every number on screen matches what is really there")
 	# a weapon comes out one at a time
 	GameState.add_to_stash("kitchen_knife", 2)
 	var wc := GameState.stash_count("kitchen_knife")
