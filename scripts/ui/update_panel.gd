@@ -16,6 +16,7 @@ var _just_updated := false
 var _http: HTTPRequest
 var _status: Label
 var _notes: RichTextLabel
+var _scroll: ScrollContainer
 var _restart: Button
 var _manifest := {}
 var _expected := 0.0     # download size from the manifest (GitHub's redirect often hides it)
@@ -64,7 +65,10 @@ func _ready() -> void:
 	_notes.fit_content = true
 	_notes.add_theme_font_size_override("normal_font_size", 21)
 	_notes.add_theme_font_size_override("bold_font_size", 22)
+	# the text must let the mouse wheel through to the scroll box under it
+	_notes.mouse_filter = Control.MOUSE_FILTER_PASS
 	var sc := ScrollContainer.new()
+	_scroll = sc
 	sc.custom_minimum_size = Vector2(760, 330)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.follow_focus = true
@@ -211,6 +215,7 @@ func _show_notes(hist: Array, build: int, head: String) -> void:
 
 
 func _process(_d: float) -> void:
+	_scroll_notes(_d)
 	if _manifest.is_empty() or int(_manifest.get("build", 0)) <= Updater.current_build:
 		return
 	_check_t += _d
@@ -274,6 +279,19 @@ func _finish_download_line() -> void:
 func _restart_game() -> void:
 	OS.create_process(OS.get_executable_path(), [])
 	get_tree().quit()
+
+
+## Up/down (keys, d-pad) and the right stick scroll the list of changes,
+## since focus stays on the buttons underneath it.
+func _scroll_notes(d: float) -> void:
+	if _scroll == null:
+		return
+	var v := Input.get_axis("ui_up", "ui_down")
+	var stick := Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
+	if absf(stick) > 0.2:
+		v += stick
+	if absf(v) > 0.05:
+		_scroll.scroll_vertical += int(v * 700.0 * d)
 
 
 func _unhandled_input(event: InputEvent) -> void:
