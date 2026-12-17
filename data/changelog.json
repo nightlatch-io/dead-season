@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.3.8",
+  "build": 13,
+  "notes": [
+   "Tutorial box moved aside, stays readable next to the pack and loot windows, and can be skipped from the menu",
+   "Compass points at tutorial goals",
+   "Use slot is first aid only (or the item you pick); new hunger and thirst rings on the hotbar",
+   "Empty bags disappear",
+   "New Timber and Scavenge jobs; any survivor can join the road crew",
+   "Small nameplates with health bars",
+   "Followers path around buildings and no longer get stuck",
+   "Brighter, wider flashlight",
+   "Palisade is now called the Wall; early nights are gentler and you get warned until it's built"
+  ]
+ },
+ {
   "version": "0.3.7",
   "build": 12,
   "notes": [
