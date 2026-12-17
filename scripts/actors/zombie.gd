@@ -40,7 +40,7 @@ var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var net_anim := 0
 var knock := Vector3.ZERO
-const KNOCK_MAX := 7.0
+const KNOCK_MAX := 4.0
 
 
 func setup(p_game: Node, p_enemy: String, host: bool) -> void:
@@ -123,6 +123,9 @@ func _physics_process(delta: float) -> void:
 	velocity += knock
 	move_and_slide()
 	velocity = Vector3(own.x, velocity.y, own.z)
+	# a shove that meets a wall stops there instead of grinding into it
+	if is_on_wall() and knock.length() > 0.1:
+		knock = Vector3.ZERO
 	var moved := (global_position - before).length() / maxf(delta, 0.0001)
 	var want := Vector2(velocity.x, velocity.z).length()
 	if want > 0.5 and moved < want * 0.2:
@@ -305,10 +308,10 @@ func take_hit(amount: float, dir: Vector3, knock_force: float) -> bool:
 	hp -= amount
 	var push := dir
 	push.y = 0.0
-	knock = (knock + push.normalized() * knock_force * 2.0 / float(def.get("scale", 1.0))).limit_length(KNOCK_MAX)
+	knock = (knock + push.normalized() * knock_force * 1.1 / float(def.get("scale", 1.0))).limit_length(KNOCK_MAX)
 	last_hit_dir = dir.normalized()
 	last_hit_force = knock_force
-	if knock_force >= 2.0 and float(def.get("scale", 1.0)) < 1.4:
+	if knock_force >= 3.5 and float(def.get("scale", 1.0)) < 1.4 and randf() < 0.5:
 		rig.heavy_hit()
 	else:
 		rig.hit_react()

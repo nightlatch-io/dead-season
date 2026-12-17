@@ -339,4 +339,24 @@ func _tutorial_tour(main: Node) -> void:
 	game.open_menu.tabs.current_tab = 1
 	await wait(1.0)
 	await shot("t12_survivors_tab")
+	game.close_menus_for_test()
+	await wait(0.5)
+	# first blood after loading: should not stall now
+	var t0 := Time.get_ticks_usec()
+	game.play_fx("blood", game.local_player.global_position + Vector3(2, 1, 0), Vector3.RIGHT, false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("FIRST BLOOD FRAME: %d ms" % ((Time.get_ticks_usec() - t0) / 1000))
+	# a building between the camera and the player fades out of the way
+	var house: Node3D = null
+	for r in get_tree().get_nodes_in_group("roof"):
+		var hn: Node3D = r.get_parent()
+		if house == null or hn.global_position.distance_to(game.local_player.global_position) < house.global_position.distance_to(game.local_player.global_position):
+			house = hn
+	if house:
+		var away: Vector3 = house.global_position - game.camera.global_position
+		away.y = 0
+		game.local_player.global_position = house.global_position + away.normalized() * 7.5
+		await wait(1.5)
+		await shot("t13_behind_building")
 	get_tree().quit()

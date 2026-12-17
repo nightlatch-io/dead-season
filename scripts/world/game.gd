@@ -244,6 +244,7 @@ func load_area(id: String, arrive: Vector2) -> void:
 	hud.area_title(def.get("name", id), def.get("desc", ""))
 	hud.fade(0.0, 1.2)
 	cam_pivot.global_position = local_player.global_position
+	prewarm_fx()
 	if Net.is_host():
 		if def.get("kind") == "homestead":
 			_auto_deposit()
@@ -369,6 +370,7 @@ func _process(delta: float) -> void:
 		cold = clampf(1.0 - float(local_player.state().get("warmth", 100)) / 50.0, 0, 1)
 	sm.set_shader_parameter("cold", cold)
 	_update_roofs(delta)
+	_update_occluders(delta)
 	# noises fade
 	var now := Time.get_ticks_msec() / 1000.0
 	noises = noises.filter(func(n): return now - float(n[2]) < 1.5)
@@ -414,10 +416,11 @@ func _update_roofs(delta := 0.016) -> void:
 		var lp := parent.to_local(p) - (r.get_meta("centre", Vector3.ZERO) as Vector3)
 		var half: Vector2 = r.get_meta("half", Vector2(5, 5))
 		var under := absf(lp.x) < half.x + 0.5 and absf(lp.z) < half.y + 0.5 and lp.y < 8.0
-		var a: float = r.get_meta("fade", 0.0)
+		var a: float = maxf(0.0, float(r.get_meta("fade", 0.0)))
+		var force: bool = float(r.get_meta("fade", 0.0)) < 0.0
 		# not gone: a faint ghost stays so you can still read the building
 		var target := ROOF_GHOST if under else 0.0
-		if is_equal_approx(a, target):
+		if is_equal_approx(a, target) and not force:
 			continue
 		a = move_toward(a, target, delta * 5.0)   # about 0.2 s
 		r.set_meta("fade", a)
@@ -431,6 +434,119 @@ func _update_roofs(delta := 0.016) -> void:
 		for g in r.get_meta("walls", []):
 			if is_instance_valid(g):
 				g.transparency = a * WALL_GHOST
+
+
+# ------------------------------------------------------------------ occluders
+# Hard rule: the player is never hidden. Anything standing between the camera
+# and the player (a building, a tree canopy, a wall, a truck) fades to a ghost
+# while it's in the way, and comes back when it isn't.
+const OCC_GHOST := 0.82
+var _occ_t := 0.0
+var _occ_list: Array = []        # [node, AABB, geos]
+var _occ_area := ""
+var _occ_faded := {}             # node -> true
+
+
+func _occluder_candidates() -> void:
+	_occ_list.clear()
+	_occ_faded.clear()
+	_occ_area = area_id
+	if builder == null:
+		return
+	for container in [builder.root, builder.nav]:
+		if container == null or not is_instance_valid(container):
+			continue
+		for n in container.get_children():
+			if not (n is Node3D):
+				continue
+			var geos: Array = n.find_children("*", "GeometryInstance3D", true, false)
+			if geos.is_empty():
+				continue
+			var box := AABB()
+			var first := true
+			for g in geos:
+				var gb: AABB = g.global_transform * g.get_aabb()
+				box = gb if first else box.merge(gb)
+				first = false
+			# ground, roads and grass are flat or huge: never in the way
+			if box.size.y < 1.2 or box.size.x > 70.0 or box.size.z > 70.0:
+				continue
+			_occ_list.append([n, box, geos])
+
+
+func _update_occluders(delta: float) -> void:
+	if local_player == null or not is_instance_valid(local_player) or camera == null:
+		return
+	if _occ_area != area_id or (_occ_list.is_empty() and builder != null):
+		_occluder_candidates()
+	_occ_t -= delta
+	if _occ_t > 0.0:
+		return
+	_occ_t = 0.08
+	var cam := camera.global_position
+	var p := local_player.global_position
+	var marks := [p + Vector3(0, 0.3, 0), p + Vector3(0, 1.1, 0), p + Vector3(0, 1.9, 0)]
+	var now := {}
+	for e in _occ_list:
+		if not is_instance_valid(e[0]):
+			continue
+		var n: Node3D = e[0]
+		var box: AABB = e[1]
+		if box.get_center().distance_to(p) > 40.0:
+			continue
+		# don't fight the roof fade: when you're inside, the roof code has it
+		if _inside_of(n):
+			continue
+		for m in marks:
+			# stop just short of the player so things they touch don't count
+			var end: Vector3 = m + (cam - m).normalized() * 0.6
+			if box.intersects_segment(cam, end):
+				now[n] = e
+				break
+	for n in now:
+		if not _occ_faded.has(n):
+			_occ_faded[n] = true
+			_fade_geos(now[n][2], OCC_GHOST)
+	for n in _occ_faded.keys():
+		if not now.has(n):
+			_occ_faded.erase(n)
+			if is_instance_valid(n):
+				for e in _occ_list:
+					if is_instance_valid(e[0]) and e[0] == n:
+						_fade_geos(e[2], 0.0)
+						break
+				# let the roof fade re-apply its own values
+				for r in n.find_children("*", "", true, false):
+					if r.is_in_group("roof"):
+						r.set_meta("fade", -1.0)
+
+
+func _inside_of(n: Node3D) -> bool:
+	if not n.has_meta("_roofs"):
+		var rs := []
+		for r in n.find_children("*", "", true, false):
+			if r.is_in_group("roof"):
+				rs.append(r)
+		if n.is_in_group("roof"):
+			rs.append(n)
+		n.set_meta("_roofs", rs)
+	for r in n.get_meta("_roofs"):
+		if is_instance_valid(r) and float(r.get_meta("fade", 0.0)) > 0.01:
+			return true
+	return false
+
+
+func _fade_geos(geos: Array, a: float) -> void:
+	for g in geos:
+		if is_instance_valid(g):
+			g.transparency = a
+			# a ghosted building shouldn't still throw its shadow over you
+			if a > 0.0:
+				if not g.has_meta("_cast"):
+					g.set_meta("_cast", g.cast_shadow)
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif g.has_meta("_cast"):
+				g.cast_shadow = g.get_meta("_cast")
 
 
 func _update_music(force: bool) -> void:
@@ -1207,7 +1323,29 @@ func play_fx(kind: String, pos: Vector3, dir: Vector3, broadcast: bool) -> void:
 			_burst(kind, pos, dir)
 
 
-func _burst(kind: String, pos: Vector3, dir: Vector3) -> void:
+## The first blood spray used to stall the game while its shaders compiled.
+## Fire each effect once, under the ground in front of the camera, when an
+## area loads, so that happens behind the loading fade instead of mid-fight.
+func prewarm_fx() -> void:
+	if local_player == null or not is_instance_valid(local_player):
+		return
+	var at := local_player.global_position + Vector3(0, -2.5, 0)
+	for k in ["blood", "spark", "rot", "burn"]:
+		_burst(k, at, Vector3.UP, false)
+	play_fx("tracer", at, Vector3(0, 0, 2), false)
+	play_fx("muzzle", at, Vector3.UP, false)
+	var splat := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.4
+	sm.height = 0.04
+	splat.mesh = sm
+	splat.material_override = Mats.blood()
+	fx_root.add_child(splat)
+	splat.global_position = at
+	get_tree().create_timer(1.5).timeout.connect(splat.queue_free)
+
+
+func _burst(kind: String, pos: Vector3, dir: Vector3, with_decal := true) -> void:
 	var p := GPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.95
@@ -1247,7 +1385,7 @@ func _burst(kind: String, pos: Vector3, dir: Vector3) -> void:
 	var tw := p.create_tween()
 	tw.tween_interval(cfg[1] + 0.5)
 	tw.tween_callback(p.queue_free)
-	if kind == "blood" and area_node:
+	if kind == "blood" and area_node and with_decal:
 		var decal := MeshInstance3D.new()
 		var s := SphereMesh.new()
 		s.radius = randf_range(0.3, 0.6)

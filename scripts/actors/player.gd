@@ -615,8 +615,18 @@ func _tick_needs(delta: float) -> void:
 		s["hp"] = float(s.get("hp", max_hp)) - hurt
 		if float(s["hp"]) <= 0:
 			_die()
-	elif s["hunger"] > 50 and s["thirst"] > 50:
-		s["hp"] = min(max_hp, float(s.get("hp", max_hp)) + hours * 1.5)
+	else:
+		# well fed and watered heals you, faster the fuller you are, and the
+		# body burns food (and some water) to do it
+		var fed := minf(float(s["hunger"]), float(s["thirst"]))
+		var hp_now := float(s.get("hp", max_hp))
+		if hp_now < max_hp and fed > 30.0:
+			var rate := 1.0 if fed < 60.0 else lerpf(3.0, 16.0, (fed - 60.0) / 40.0)
+			var healed := minf(max_hp - hp_now, rate * hours)
+			s["hp"] = hp_now + healed
+			if fed >= 60.0:
+				s["hunger"] = maxf(0.0, float(s["hunger"]) - healed * 0.12)
+				s["thirst"] = maxf(0.0, float(s["thirst"]) - healed * 0.05)
 	if not Net.is_host():
 		GameState.req("push_survivor", [survivor_id, s])
 
