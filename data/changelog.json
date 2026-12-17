@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.3.12",
+  "build": 17,
+  "notes": [
+   "Loot containers, the planning table, stash, bed and notes are solid",
+   "The barn can be walked into",
+   "Fading reworked: only what actually covers your character fades, and the rest of the world stays put",
+   "Stash: counts are exact when moving items either way, Take all and Store all buttons, controller works after Store everything"
+  ]
+ },
+ {
   "version": "0.3.11",
   "build": 16,
   "notes": [
