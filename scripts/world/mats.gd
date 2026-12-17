@@ -106,22 +106,24 @@ static func ground(palette: String) -> ShaderMaterial:
 	if textures_on():
 		# every district gets its own ground: farm grass and tilled earth at home,
 		# gravel shoulders on the highway, cracked concrete in town, leaf litter on the hill
-		var sets := {"grass": "leafy_grass", "dirt": "raked_dirt", "mud": "muddy_tracks", "stone": "stony_dirt_path", "snow": "snow_02"}
+		# grass2 is a second grass mixed in broad patches so fields are not one photo
+		var sets := {"grass": "leafy_grass", "grass2": "sparse_grass", "dirt": "raked_dirt", "mud": "muddy_tracks", "stone": "stony_dirt_path", "snow": "snow_02"}
 		match palette:
 			"town":
-				sets = {"grass": "withered_grass", "dirt": "cracked_concrete", "mud": "concrete_moss", "stone": "rubble", "snow": "snow_02"}
+				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "dirt", "mud": "concrete_moss", "stone": "rubble", "snow": "snow_02"}
 			"hill":
-				sets = {"grass": "forest_ground_04", "dirt": "forest_leaves_02", "mud": "leaves_forest_ground", "stone": "lichen_rock", "snow": "snow_02"}
+				sets = {"grass": "forest_ground_04", "grass2": "forest_leaves_02", "dirt": "brown_mud_leaves_01", "mud": "leaves_forest_ground", "stone": "lichen_rock", "snow": "snow_02"}
 			"roadside":
-				sets = {"grass": "sparse_grass", "dirt": "stony_dirt_path", "mud": "brown_mud", "stone": "gravel_road", "snow": "snow_02"}
+				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "stony_dirt_path", "mud": "brown_mud", "stone": "gravel_road", "snow": "snow_02"}
 		m.set_shader_parameter("use_tex", true)
+		m.set_shader_parameter("use_grass2", true)
 		for k in sets:
 			m.set_shader_parameter(k + "_tex", tex(sets[k], "albedo"))
 			m.set_shader_parameter(k + "_nrm", tex(sets[k], "normal"))
 	match palette:
 		"town":
 			m.set_shader_parameter("grass", Color(0.3, 0.34, 0.18))
-			m.set_shader_parameter("dirt", Color(0.36, 0.36, 0.36))
+			m.set_shader_parameter("dirt", Color(0.34, 0.31, 0.27))
 			m.set_shader_parameter("stone", Color(0.4, 0.38, 0.36))
 			m.set_shader_parameter("grass_amount", 0.4)
 		"hill":
@@ -137,6 +139,62 @@ static func ground(palette: String) -> ShaderMaterial:
 			m.set_shader_parameter("dirt", Color(0.3, 0.22, 0.15))
 			m.set_shader_parameter("grass_amount", 0.72)
 	return m
+
+
+## Flat man-made ground (shaders/surface.gdshader): roads, shoulders,
+## sidewalks, lots, plazas and lane paint. Ragged edges are set per mesh with
+## set_instance_shader_parameter("edges", Vector4(+x, -x, +z, -z)).
+## [kind, albedo slug, colour, tex scale, tint, joint, damage, scatter]
+const SURF := {
+	"asphalt": [0, "worn_asphalt", Color(0.19, 0.19, 0.19), 0.18, 0.15, 1.5, 0.55, 0.35],
+	"asphalt_town": [0, "road_damaged", Color(0.17, 0.17, 0.17), 0.16, 0.2, 1.5, 0.45, 0.2],
+	"asphalt_lot": [0, "asphalt_03", Color(0.21, 0.21, 0.2), 0.2, 0.1, 1.5, 0.7, 0.35],
+	"dirt_road": [6, "grass_path_2", Color(0.3, 0.26, 0.2), 0.16, 0.45, 1.5, 0.5, 0.5],
+	"gravel": [1, "grass_path_2", Color(0.3, 0.28, 0.25), 0.22, 0.7, 1.5, 0.5, 0.6],
+	"sidewalk": [2, "cracked_concrete", Color(0.42, 0.4, 0.37), 0.3, 0.3, 1.5, 0.35, 0.15],
+	"concrete": [3, "cracked_concrete", Color(0.4, 0.38, 0.35), 0.25, 0.3, 4.0, 0.5, 0.25],
+	"pavers": [4, "overgrown_concrete_pavers", Color(0.36, 0.33, 0.3), 0.22, 0.35, 1.5, 0.4, 0.2],
+	"paint_yellow": [5, "", Color(0.6, 0.52, 0.24), 0.2, 0.0, 1.5, 0.45, 0.0],
+	"paint_white": [5, "", Color(0.66, 0.64, 0.59), 0.2, 0.0, 1.5, 0.4, 0.0],
+}
+static var _surface: Shader
+
+
+static func surface(name: String) -> ShaderMaterial:
+	var key := "_surf_" + name
+	if _cache.has(key):
+		return _cache[key]
+	if _surface == null:
+		_surface = load("res://shaders/surface.gdshader")
+	var s: Array = SURF.get(name, SURF["asphalt"])
+	var m := ShaderMaterial.new()
+	m.shader = _surface
+	m.set_shader_parameter("kind", int(s[0]))
+	m.set_shader_parameter("albedo", s[2])
+	m.set_shader_parameter("tex_scale", float(s[3]))
+	m.set_shader_parameter("tex_tint", float(s[4]))
+	m.set_shader_parameter("joint", float(s[5]))
+	m.set_shader_parameter("damage", float(s[6]))
+	m.set_shader_parameter("scatter", float(s[7]))
+	m.set_shader_parameter("noise_tex", noise())
+	if int(s[0]) == 5:
+		m.set_shader_parameter("roughness_base", 0.7)
+	var slug: String = s[1]
+	if slug != "" and textures_on():
+		var a := tex(slug, "albedo")
+		if a != null:
+			m.set_shader_parameter("use_tex", true)
+			m.set_shader_parameter("tex_albedo", a)
+			m.set_shader_parameter("tex_normal", tex(slug, "normal"))
+			m.set_shader_parameter("fringe_tex", tex("dirt", "albedo"))
+			m.set_shader_parameter("creep_tex", tex("sparse_grass", "albedo"))
+	_cache[key] = m
+	return m
+
+
+## Ragged-edge depths (metres) for one surface mesh: local +x, -x, +z, -z.
+static func edges(mi: GeometryInstance3D, e: Vector4) -> void:
+	mi.set_instance_shader_parameter("edges", e)
 
 
 static func grass() -> ShaderMaterial:

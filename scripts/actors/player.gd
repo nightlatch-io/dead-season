@@ -91,8 +91,7 @@ func setup(p_game: Node, p_peer: int, p_survivor: String, local: bool) -> void:
 	flashlight.rotation_degrees = Vector3(-12, 0, 0)
 	flashlight.visible = false
 	add_child(flashlight)
-	name_label = Props.label3d(self, Net.player_name(peer_id) + "\n" + sdef.get("name", ""), Vector3(0, 2.4, 0), 36)
-	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label = Props.tag_label(self, Net.player_name(peer_id) + "\n" + sdef.get("name", ""), Vector3(0, 2.4, 0), 38)
 	name_label.visible = not is_local
 	refresh_weapon()
 

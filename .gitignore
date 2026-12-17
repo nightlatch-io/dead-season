@@ -5,3 +5,4 @@ tools/voices/
 raw_assets/
 tools/.nsis/
 tools/__pycache__/
+override.cfg

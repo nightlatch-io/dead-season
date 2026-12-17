@@ -42,8 +42,7 @@ func setup(p_game: Node, sid: String, p_leader: Node3D, host: bool, slot: int) -
 	rig.build(sdef.get("colors", {}), false, 1.0, hash(sid), sdef.get("look", {}))
 	var w := weapon()
 	rig.set_weapon(w.get("model", "none"), w.has("ammo"))
-	var l := Props.label3d(self, sdef.get("name", sid), Vector3(0, 2.3, 0), 30, Color(0.7, 0.8, 0.6))
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	Props.tag_label(self, sdef.get("name", sid), Vector3(0, 2.35, 0), 36)
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(1.0, 0.7, 0.4)
 	lamp.omni_range = 5.0

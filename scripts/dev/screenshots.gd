@@ -15,9 +15,37 @@ func wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 
 
+## Dev runs render in a window parked past the right edge of the desktop, so
+## they don't cover whatever the user is watching (--onscreen to see it).
+func _offscreen() -> void:
+	if "--onscreen" in OS.get_cmdline_user_args():
+		return
+	var w := get_window()
+	w.mode = Window.MODE_WINDOWED
+	w.unfocusable = true
+	w.size = Vector2i(1920, 1080)
+	var right := 0
+	for i in DisplayServer.get_screen_count():
+		right = maxi(right, DisplayServer.screen_get_position(i).x + DisplayServer.screen_get_size(i).x)
+	w.position = Vector2i(right + 64, 0)
+	# The window manager may pull it back on screen: also keep it under every
+	# other window and out of the taskbar (wmctrl, when installed).
+	await get_tree().process_frame
+	var xid := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE)
+	if xid != 0 and OS.get_name() == "Linux":
+		var hexid := "0x%x" % xid
+		OS.execute("wmctrl", ["-i", "-r", hexid, "-b", "add,below,skip_taskbar"])
+		OS.execute("wmctrl", ["-i", "-r", hexid, "-e", "0,%d,0,-1,-1" % (right + 64)])
+		# hand focus back to the window the user had on top
+		OS.execute("sh", ["-c", "for w in $(xprop -root _NET_CLIENT_LIST_STACKING | tr -d ',' | cut -d'#' -f2); do " +
+			"[ \"$(xprop -id $w _NET_WM_NAME 2>/dev/null | grep -c 'Dead Season')\" = 0 ] && top=$w; done; " +
+			"[ -n \"$top\" ] && wmctrl -i -a $top"])
+
+
 func run(dir: String) -> void:
 	out = dir
 	DirAccess.make_dir_recursive_absolute(out)
+	await _offscreen()
 	var main := get_tree().get_first_node_in_group("main")
 	await wait(6.0)
 	await shot("01_title")
@@ -145,10 +173,21 @@ const ART_SPOTS := [
 	["chapel", Vector3(0, 0, 18), "a8_chapel"],
 	["outskirts", Vector3(-22, 0, -20), "a13_containers"],
 	["outskirts", Vector3(12, 0, -10), "a14_pickup"],
+	["market", Vector3(-20, 0, -6), "a15_help_label"],
 	["market", Vector3(-16, 0, -13.5), "a9_inside_shop"],
 	["market", Vector3(-16, 0, -8.3), "a10_under_awning"],
 	["outskirts", Vector3(-5.5, 0, 2), "a11_under_canopy"],
 	["outskirts", Vector3(-14, 0, 2), "a12_inside_gas"],
+	["outskirts", Vector3(22, 0, -16.5), "f1_garage"],
+	["outskirts", Vector3(-32, 0, 22), "f2_home_9x8"],
+	["market", Vector3(16, 0, -14.5), "f3_pharmacy"],
+	["market", Vector3(36, 0, 15), "f4_hardware"],
+	["market", Vector3(-16, 0, 14.5), "f5_pawn"],
+	["market", Vector3(-36, 0, -15), "f6_bank"],
+	["market", Vector3(12.5, 0, -32), "f7_bakery_ruin"],
+	["market", Vector3(38, 0, -20.5), "f8_home_10x9"],
+	["market", Vector3(-36, 0, 20.5), "f9_home_10x9b"],
+	["chapel", Vector3(26, 0, 8), "f10_rectory"],
 ]
 
 
@@ -194,7 +233,13 @@ func _art_tour(main: Node) -> void:
 			Settings.data["painterly"] = int(a.get_slice("=", 1))
 			game._apply_settings()
 	var cur := "homestead"
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):     # just the spots whose name contains this
+			only = a.get_slice("=", 1)
 	for sp in ART_SPOTS:
+		if only != "" and not str(sp[2]).contains(only):
+			continue
 		if sp[0] != cur:
 			game.load_area(sp[0], Vector2.INF)
 			cur = sp[0]
@@ -204,6 +249,11 @@ func _art_tour(main: Node) -> void:
 		game.local_player.global_position = sp[1]
 		game.cam_dist = 24.0
 		Narrator.stop()
+		# indoor spots: clear nearby zombies so the player survives the shot
+		if str(sp[2]).begins_with("f"):
+			for z in get_tree().get_nodes_in_group("zombies"):
+				if (z as Node3D).global_position.distance_to(sp[1]) < 18.0:
+					(z as Node3D).global_position += Vector3(0, -200, 0)
 		await wait(2.5)
 		await shot(sp[2])
 	get_tree().quit()

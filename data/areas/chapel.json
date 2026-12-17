@@ -284,6 +284,30 @@
       40
      ],
      "rot": 0
+    },
+    {
+     "type": "lot",
+     "pos": [
+      0,
+      -6
+     ],
+     "size": [
+      3,
+      12
+     ],
+     "surface": "concrete"
+    },
+    {
+     "type": "lot",
+     "pos": [
+      11.5,
+      8
+     ],
+     "size": [
+      19,
+      1.6
+     ],
+     "surface": "concrete"
     }
    ],
    "scatter": [

@@ -162,6 +162,9 @@ func load_settings() -> void:
 func apply_display() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dev-shots") and not "--onscreen" in OS.get_cmdline_user_args():
+			return   # dev screenshot runs keep their small background window
 	var mode: int = data["window_mode"]
 	match mode:
 		0:

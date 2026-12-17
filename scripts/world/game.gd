@@ -402,6 +402,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## fade to a faint see-through ghost while this machine's player stands under them, and fade back in
 ## after; each co-op client does this for its own player.
 const ROOF_GHOST := 0.85   # transparency of a roof you're under (1 = gone)
+const WALL_GHOST := 0.95  # walls fade to this share of the roof fade
 
 
 func _update_roofs(delta := 0.016) -> void:
@@ -426,6 +427,10 @@ func _update_roofs(delta := 0.016) -> void:
 			if is_instance_valid(g):
 				g.transparency = a
 				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if a > 0.4 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# walls go see-through too (a bit less), so the rooms can be seen
+		for g in r.get_meta("walls", []):
+			if is_instance_valid(g):
+				g.transparency = a * WALL_GHOST
 
 
 func _update_music(force: bool) -> void:

@@ -95,6 +95,32 @@ static func label3d(parent: Node3D, text: String, pos: Vector3, size := 48, colo
 	return l
 
 
+## A floating tag over a person (HELP, names): bold white on a thick black
+## outline, unshaded, always facing the camera and drawn over the scene so it
+## reads at any zoom, in daylight or at night.
+static func tag_label(parent: Node3D, text: String, pos: Vector3, size := 44, color := Color(1, 1, 1)) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = load("res://assets/fonts/body_bold.ttf")
+	l.font_size = size
+	# fixed on-screen size: as readable zoomed out as zoomed in
+	l.fixed_size = true
+	l.pixel_size = 0.0009
+	l.modulate = color
+	l.outline_size = 16
+	l.outline_modulate = Color(0, 0, 0, 1)
+	l.position = pos
+	l.shaded = false
+	l.double_sided = true
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.outline_render_priority = 9
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	parent.add_child(l)
+	return l
+
+
 static func rng_for(seed_v: int) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
 	r.seed = seed_v
@@ -202,7 +228,27 @@ static func house(d: Dictionary) -> Node3D:
 	if kind != "none":
 		load("res://scripts/world/furnish.gd").furnish(root, kind, w, dp, r, ruined, interior_avoid, 0.4 if kit else 0.25)
 	interior_avoid = []
+	_cutaway(root)
 	return root
+
+
+## Walls hide the furniture from a top-down camera: list the building's
+## standing geometry (not floor, roof, interior or signs) on the roof node, so
+## the game fades the walls too, a little less than the roof, while the player
+## is inside.
+static func _cutaway(root: Node3D) -> void:
+	var roof := root.get_node_or_null("Roof")
+	if roof == null:
+		return
+	var inner := root.get_node_or_null("Interior")
+	var walls: Array = []
+	for g: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		if g is Label3D or roof.is_ancestor_of(g) or (inner and inner.is_ancestor_of(g)):
+			continue
+		if g is VisualInstance3D and (g as VisualInstance3D).get_aabb().size.y * absf(g.scale.y) < 0.8:
+			continue
+		walls.append(g)
+	roof.set_meta("walls", walls)
 
 
 ## Local-space spots (Vector2, x/z) inside the next building that furniture
@@ -650,15 +696,21 @@ static func road(from: Vector2, to: Vector2, width: float, style: String) -> Nod
 	var root := Node3D.new()
 	var dir := to - from
 	var mid := (from + to) / 2
-	var m := Mats.painted("road_" + style, Color(0.17, 0.17, 0.17) if style != "dirt" else Color(0.3, 0.24, 0.17),
-		Color(0.22, 0.21, 0.19) if style != "dirt" else Color(0.22, 0.17, 0.12), {"grime": 0.5, "noise_scale": 0.25, "roughness_base": 0.9})
-	var seg := box(root, Vector3(width, 0.04, dir.length()), Vector3(mid.x, 0.02, mid.y), m, Vector3(0, rad_to_deg(atan2(dir.x, dir.y)), 0))
+	var yaw := rad_to_deg(atan2(dir.x, dir.y))
+	var kind := "dirt_road" if style == "dirt" else ("asphalt_town" if style == "town" else "asphalt")
+	# crossing roads sit a few mm apart so their surfaces never z-fight
+	var lift := 0.004 if absf(dir.x) > absf(dir.y) else 0.0
+	var seg := box(root, Vector3(width, 0.04, dir.length()), Vector3(mid.x, 0.02 + lift, mid.y), Mats.surface(kind), Vector3(0, yaw, 0))
 	seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# crumbling asphalt edges, dirt tracks fray into the verge
+	var rag := 0.9 if style == "dirt" else 0.3
+	Mats.edges(seg, Vector4(rag, rag, 0, 0))
 	if style != "dirt" and width > 5:
 		var n := int(dir.length() / 6)
+		var paint := Mats.surface("paint_yellow")
 		for i in n:
 			var p := from.lerp(to, (i + 0.5) / n)
-			var dash := box(root, Vector3(0.18, 0.045, 2.5), Vector3(p.x, 0.03, p.y), Mats.painted("paint", Color(0.55, 0.48, 0.25), Color(0.3, 0.28, 0.2), {"grime": 0.7}), Vector3(0, rad_to_deg(atan2(dir.x, dir.y)), 0))
+			var dash := box(root, Vector3(0.16, 0.045, 2.5), Vector3(p.x, 0.03 + lift, p.y), paint, Vector3(0, yaw, 0))
 			dash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
@@ -666,20 +718,28 @@ static func road(from: Vector2, to: Vector2, width: float, style: String) -> Nod
 ## Curbs and sidewalks (town) or gravel shoulders and edge lines (country)
 ## along a road. Where another road crosses, the strip stops: at the other
 ## carriageway, and for earlier roads also at its sidewalks, so corners are
-## paved once (no flicker from two slabs in one place).
+## paved once (no flicker from two slabs in one place). Sidewalks are jointed
+## slabs with a concrete gutter at the curb and dirt and grass over their
+## outer edge; shoulders are wider-than-drawn gravel cut ragged by the shader
+## so the verge wanders and loose stones spill into the grass.
 static func road_edges(from: Vector2, to: Vector2, width: float, sidewalk: float, shoulder: float, roads: Array, me: int) -> Node3D:
 	var root := Node3D.new()
 	var dir := (to - from).normalized()
 	var side := Vector2(-dir.y, dir.x)
 	var length := from.distance_to(to)
 	var yaw := rad_to_deg(atan2(dir.x, dir.y))
-	var walk := Mats.painted("cobble", Color(0.46, 0.44, 0.4), Color(0.32, 0.3, 0.27), {"grime": 0.5, "noise_scale": 1.2})
+	var lift := 0.004 if absf(dir.x) > absf(dir.y) else 0.0
+	var walk := Mats.surface("sidewalk")
+	var gutter := Mats.surface("concrete")
 	var curb := Mats.painted("curb", Color(0.55, 0.53, 0.49), Color(0.36, 0.34, 0.31), {"grime": 0.6, "roughness_base": 0.9})
-	var gravel := Mats.painted("road_dirt", Color(0.36, 0.32, 0.27), Color(0.24, 0.21, 0.18), {"grime": 0.5, "noise_scale": 0.6})
-	var line := Mats.painted("paint_white", Color(0.62, 0.6, 0.55), Color(0.35, 0.34, 0.31), {"grime": 0.75})
+	var gravel := Mats.surface("gravel")
+	var line := Mats.surface("paint_white")
 	var edge := sidewalk if sidewalk > 0.0 else shoulder
 	for sgn in [-1.0, 1.0]:
 		var off := width / 2.0 + edge / 2.0
+		# local +x of a strip points to -side, so the outer edge is +x on the
+		# -1 side and -x on the +1 side
+		var outer := Vector4(1, 0, 0, 0) if sgn < 0.0 else Vector4(0, 1, 0, 0)
 		# walk along this strip in 0.5 m steps, cutting it where roads cross
 		var runs: Array = []
 		var start := -1.0
@@ -711,14 +771,23 @@ static func road_edges(from: Vector2, to: Vector2, width: float, sidewalk: float
 				var sc: Vector2 = c + side * sgn * (width / 2.0 + sidewalk / 2.0)
 				var slab := box(root, Vector3(sidewalk, 0.1, l), Vector3(sc.x, 0.05, sc.y), walk, Vector3(0, yaw, 0))
 				slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				Mats.edges(slab, outer * 0.18)
 				var cc: Vector2 = c + side * sgn * (width / 2.0 + 0.12)
 				box(root, Vector3(0.24, 0.16, l), Vector3(cc.x, 0.08, cc.y), curb, Vector3(0, yaw, 0))
+				# concrete gutter pan along the curb hides the crumbling road edge
+				var gp: Vector2 = c + side * sgn * (width / 2.0 - 0.22)
+				var gm := box(root, Vector3(0.44, 0.012, l), Vector3(gp.x, 0.043, gp.y), gutter, Vector3(0, yaw, 0))
+				gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				var gc: Vector2 = c + side * sgn * (width / 2.0 + shoulder / 2.0)
-				var g := box(root, Vector3(shoulder, 0.03, l), Vector3(gc.x, 0.012, gc.y), gravel, Vector3(0, yaw, 0))
+				# drawn width plus 0.4 m under the road and 0.7 m into the verge;
+				# the shader eats the outer part back to an irregular edge
+				var gw := shoulder + 1.1
+				var gc: Vector2 = c + side * sgn * (width / 2.0 - 0.4 + gw / 2.0)
+				var g := box(root, Vector3(gw, 0.03, l), Vector3(gc.x, 0.012, gc.y), gravel, Vector3(0, yaw, 0))
 				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				Mats.edges(g, outer * (shoulder * 0.55 + 0.7))
 				var lc: Vector2 = c + side * sgn * (width / 2.0 - 0.3)
-				var ln := box(root, Vector3(0.14, 0.045, l), Vector3(lc.x, 0.03, lc.y), line, Vector3(0, yaw, 0))
+				var ln := box(root, Vector3(0.14, 0.045, l), Vector3(lc.x, 0.03 + lift, lc.y), line, Vector3(0, yaw, 0))
 				ln.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
@@ -737,13 +806,15 @@ static func lot(d: Dictionary) -> Node3D:
 	var w := float(sz[0])
 	var dp := float(sz[1])
 	var conc: bool = d.get("surface", "asphalt") == "concrete"
-	var m := Mats.painted("cobble", Color(0.44, 0.42, 0.38), Color(0.3, 0.28, 0.25), {"grime": 0.55, "noise_scale": 1.2}) if conc \
-		else Mats.painted("road_asphalt", Color(0.2, 0.2, 0.2), Color(0.25, 0.24, 0.22), {"grime": 0.55, "noise_scale": 0.25, "roughness_base": 0.9})
-	var slab := box(root, Vector3(w, 0.06, dp), Vector3(0, 0.03, 0), m)
+	var m := Mats.surface("concrete" if conc else "asphalt_lot")
+	# a little oversize: the ragged shader edge eats back to about the drawn size
+	var rag := 0.3 if conc else 0.45
+	var slab := box(root, Vector3(w + rag, 0.06, dp + rag), Vector3(0, 0.03, 0), m)
 	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Mats.edges(slab, Vector4(rag, rag, rag, rag))
 	var n := int(d.get("stalls", 0))
 	if n > 0:
-		var line := Mats.painted("paint_white", Color(0.62, 0.6, 0.55), Color(0.35, 0.34, 0.31), {"grime": 0.75})
+		var line := Mats.surface("paint_white")
 		var bay := w / n
 		for i in n + 1:
 			var x := -w / 2.0 + i * bay
@@ -755,8 +826,9 @@ static func lot(d: Dictionary) -> Node3D:
 static func plaza(d: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var sz: Array = d.get("size", [20, 20])
-	var p := box(root, Vector3(float(sz[0]), 0.05, float(sz[1])), Vector3(0, 0.025, 0), Mats.painted("cobble", Color(0.33, 0.31, 0.28), Color(0.24, 0.22, 0.2), {"grime": 0.4, "noise_scale": 1.6}))
+	var p := box(root, Vector3(float(sz[0]) + 0.3, 0.05, float(sz[1]) + 0.3), Vector3(0, 0.025, 0), Mats.surface("pavers"))
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Mats.edges(p, Vector4(0.35, 0.35, 0.35, 0.35))
 	return root
 
 
@@ -1412,7 +1484,7 @@ static func scaffold(r: RandomNumberGenerator) -> Node3D:
 		box(root, Vector3(6.2, 0.08, 0.3), Vector3(0, y, 2.5), wm)
 		box(root, Vector3(6.2, 0.08, 0.3), Vector3(0, y, -2.5), wm)
 	box(root, Vector3(1.2, 0.6, 0.8), Vector3(3.5, 0.3, 3.0), Mats.wood())
-	label3d(root, "UNDER CONSTRUCTION", Vector3(0, 4.8, 0), 40, Color(0.9, 0.75, 0.4)).billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag_label(root, "UNDER CONSTRUCTION", Vector3(0, 4.8, 0), 40)
 	return root
 
 
