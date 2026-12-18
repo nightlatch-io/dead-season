@@ -180,7 +180,9 @@ static func trap_focus(root: Control) -> void:
 	var before: Control = vp.gui_get_focus_owner()
 	var last: Array = [null]
 	var on_change := func(c: Control) -> void:
-		_traps = _traps.filter(func(r): return is_instance_valid(r) and r.is_inside_tree() and not r.is_queued_for_deletion())
+		# a panel inside something being freed (the pause menu while the game
+		# world is torn down on Quit to Title) no longer holds focus
+		_traps = _traps.filter(func(r): return is_instance_valid(r) and r.is_inside_tree() and not r.is_queued_for_deletion() and not _dying(r, null))
 		if _traps.is_empty() or _traps[-1] != root or c == null:
 			return
 		if root.is_ancestor_of(c):
@@ -203,7 +205,7 @@ static func trap_focus(root: Control) -> void:
 			vp.gui_focus_changed.disconnect(on_change)
 		# hand focus back to what had it before this panel opened
 		if before and is_instance_valid(before) and before.is_inside_tree() and not before.is_queued_for_deletion() \
-				and before.focus_mode == Control.FOCUS_ALL and before.is_visible_in_tree():
+				and not _dying(before, null) and before.focus_mode == Control.FOCUS_ALL and before.is_visible_in_tree():
 			before.grab_focus.call_deferred())
 
 

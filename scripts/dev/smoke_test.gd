@@ -1843,6 +1843,55 @@ func _stash_take() -> void:
 	await wait(0.2)
 
 
+## Pause menu -> Quit to Title with the controller only, then the title menu
+## must answer the D-pad and A (the user's report, twice).
+func _quit_to_title_pad() -> void:
+	await _pad(JOY_BUTTON_START)
+	await wait(0.4)
+	var quit_btn: Button = null
+	for n in get_tree().root.find_children("*", "Button", true, false):
+		if n is Button and n.text.to_lower().contains("quit to title") and n.is_visible_in_tree():
+			quit_btn = n
+	check(quit_btn != null, "quit to title: Start opens the pause menu with Quit to Title")
+	if quit_btn == null:
+		return
+	# walk to it with the D-pad, like a player would
+	for i in 20:
+		if get_viewport().gui_get_focus_owner() == quit_btn:
+			break
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+	check(get_viewport().gui_get_focus_owner() == quit_btn, "quit to title: the D-pad reaches Quit to Title")
+	await _pad(JOY_BUTTON_A)
+	await wait(1.5)
+	var title: Node = null
+	for n in get_tree().root.find_children("*", "", true, false):
+		if n is TitleScreen:
+			title = n
+	check(title != null and not get_tree().paused, "quit to title: the title screen is up and nothing is paused")
+	if title == null:
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	check(f != null and title.menu.is_ancestor_of(f), "quit to title: a title menu button has controller focus (%s)" % [f.text if f is Button else str(f)])
+	var start_f := f
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	f = get_viewport().gui_get_focus_owner()
+	check(f != null and f != start_f and title.menu.is_ancestor_of(f), "quit to title: D-pad down moves through the title menu")
+	# A on Options opens it
+	for b in title.menu.get_children():
+		if b is Button and b.text == "Options":
+			b.grab_focus()
+	await get_tree().process_frame
+	await _pad(JOY_BUTTON_A)
+	await wait(0.5)
+	var opened := false
+	for n in get_tree().root.find_children("*", "", true, false):
+		if n is OptionsPanel and n.is_inside_tree():
+			opened = true
+			n.queue_free()
+	check(opened, "quit to title: A on Options opens it")
+	await wait(0.3)
+
+
 func _pad(button: JoyButton) -> void:
 	for down in [true, false]:
 		var e := InputEventJoypadButton.new()
@@ -2088,5 +2137,6 @@ func run() -> void:
 			if float(game._occ_faded[k]) > 0.0:
 				fu += 1
 		check(fu <= 2, "%s: arriving, at most a couple of things fade (%d of %d)" % [aid, fu, game._occ_units.size()])
+	await _quit_to_title_pad()
 	print("SMOKE TEST DONE: %d failure(s)" % fails)
 	get_tree().quit(fails)
