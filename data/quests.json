@@ -19,6 +19,7 @@
      "canned_beans": 3
     },
     "start": [
+     "find_mechanic",
      "winter_stores"
     ]
    }
@@ -26,8 +27,7 @@
   {
    "id": "find_mechanic",
    "title": "Smoke on Route 9",
-   "auto_start": true,
-   "desc": "Someone has been signalling from the Route 9 garage with a mirror. Find them.",
+   "desc": "With the wall up, the homestead can hold. Someone has been signalling from the Route 9 garage with a mirror. Find them.",
    "objectives": [
     {
      "type": "recruit",
@@ -47,12 +47,12 @@
   {
    "id": "reclaim_outskirts",
    "title": "Reclaim the Outskirts",
-   "desc": "Burn the nest of the dead on Route 9 and the outskirts are ours.",
+   "desc": "Jonah says the dead on Route 9 keep coming from one place: a nest, a heap of bodies and rot where they gather and more of them rise. Burn it and Route 9 is reclaimed: far fewer of the dead there, and each dawn it sends supplies home.",
    "objectives": [
     {
      "type": "reclaim",
      "area": "outskirts",
-     "text": "Destroy the nest on Route 9"
+     "text": "Burn the nest on Route 9"
     }
    ],
    "rewards": {
@@ -61,6 +61,7 @@
      "fuel": 1
     },
     "start": [
+     "take_back_wrenfield",
      "market_day"
     ]
    }
@@ -83,7 +84,7 @@
     {
      "type": "reclaim",
      "area": "market",
-     "text": "Destroy the nests on Mill Street"
+     "text": "Burn the nests on Mill Street"
     }
    ],
    "rewards": {
@@ -152,9 +153,8 @@
   {
    "id": "take_back_wrenfield",
    "title": "Take Back Wrenfield",
-   "auto_start": true,
    "main": true,
-   "desc": "One district at a time, we take the town back from the dead.",
+   "desc": "Route 9 is ours again. Every district of Wrenfield has a nest like it. Burn them all, one district at a time, and the town is ours.",
    "objectives": [
     {
      "type": "reclaim_all",

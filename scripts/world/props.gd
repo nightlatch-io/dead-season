@@ -1242,9 +1242,10 @@ static func tree(r: RandomNumberGenerator, leaf_density: float, kind := "tree") 
 	else:
 		pick = ("CommonTree_%d" if r.randf() < 0.7 else "TwistedTree_%d") % r.randi_range(1, 5)
 	var mt := nature(pick, r, Vector2(0.6, 0.8) if kind == "orchard" else Vector2(0.9, 1.3))
-	if mt:
-		return mt
-	return _tree_procedural(r, leaf_density, kind)
+	if mt == null:
+		mt = _tree_procedural(r, leaf_density, kind)
+	mt.add_to_group("tree")   # the camera fade clears a canopy over the player
+	return mt
 
 
 static func _tree_procedural(r: RandomNumberGenerator, leaf_density: float, kind := "tree") -> Node3D:
@@ -1275,8 +1276,10 @@ static func _tree_procedural(r: RandomNumberGenerator, leaf_density: float, kind
 static func pine(r: RandomNumberGenerator) -> Node3D:
 	var mt := nature("Pine_%d" % r.randi_range(1, 5), r, Vector2(0.9, 1.4))
 	if mt:
+		mt.add_to_group("tree")
 		return mt
 	var root := Node3D.new()
+	root.add_to_group("tree")
 	var h := r.randf_range(6.0, 11.0)
 	cyl(root, 0.12, 0.3, h * 0.4, Vector3(0, h * 0.2, 0), Mats.bark(), Vector3.ZERO, 6)
 	var pm := Mats.painted("pine", Color(0.12, 0.2, 0.13), Color(0.08, 0.13, 0.1), {"foliage": 0.15, "grime": 0.1, "noise_scale": 1.3, "snow_cover": 1.4})
@@ -1703,15 +1706,43 @@ static func container(kind: String) -> Node3D:
 static func nest() -> Node3D:
 	var root := Node3D.new()
 	var r := rng_for(666)
-	var flesh := Mats.painted("flesh", Color(0.35, 0.18, 0.15), Color(0.2, 0.25, 0.12), {"grime": 0.6, "roughness_base": 0.35, "noise_scale": 1.5, "snow_cover": 0.2})
-	for i in 14:
-		sphere(root, r.randf_range(0.5, 1.2), Vector3(r.randf_range(-1.8, 1.8), r.randf_range(0.0, 0.9), r.randf_range(-1.8, 1.8)), flesh, Vector3(1.2, 0.7, 1.0), 8)
-	for i in 10:
-		cyl(root, 0.04, 0.08, r.randf_range(0.6, 1.4), Vector3(r.randf_range(-1.5, 1.5), 0.9, r.randf_range(-1.5, 1.5)), Mats.painted("bone", Color(0.75, 0.7, 0.6), null, {"grime": 0.5}), Vector3(r.randf_range(-60, 60), 0, r.randf_range(-60, 60)), 5)
+	# a heap where the dead gather: wrapped bodies dragged together, broken
+	# planks and a barrel round it, a dark stain soaked into the ground and a
+	# few smouldering embers from someone who tried to burn it and failed
+	var stain := Mats.painted("nest_stain", Color(0.09, 0.06, 0.05), Color(0.14, 0.1, 0.07), {"grime": 0.8, "roughness_base": 0.25, "noise_scale": 2.0})
+	var shroud := Mats.painted("shroud", Color(0.42, 0.38, 0.32), Color(0.26, 0.2, 0.16), {"grime": 0.85, "noise_scale": 3.0, "snow_cover": 0.15})
+	var shroud2 := Mats.painted("shroud_dark", Color(0.3, 0.27, 0.24), Color(0.2, 0.14, 0.12), {"grime": 0.9, "noise_scale": 3.0, "snow_cover": 0.15})
+	var plank := Mats.painted("nest_plank", Color(0.33, 0.25, 0.18), Color(0.2, 0.15, 0.1), {"grime": 0.6, "noise_scale": 4.0})
+	var rust := Mats.painted("nest_barrel", Color(0.36, 0.2, 0.12), Color(0.22, 0.15, 0.1), {"grime": 0.7})
+	var ember := StandardMaterial3D.new()
+	ember.albedo_color = Color(0.2, 0.06, 0.02)
+	ember.emission_enabled = true
+	ember.emission = Color(1.0, 0.35, 0.08)
+	ember.emission_energy_multiplier = 1.6
+	cyl(root, 2.7, 2.9, 0.03, Vector3(0, 0.015, 0), stain, Vector3.ZERO, 18)
+	# bodies: long wrapped bundles, the lower ones flat, the upper ones slumped across
+	for i in 9:
+		var layer := 0 if i < 5 else (1 if i < 8 else 2)
+		var a := r.randf_range(0, TAU)
+		var off := Vector3(cos(a), 0, sin(a)) * r.randf_range(0.0, 1.3 - layer * 0.45)
+		var blen := r.randf_range(1.6, 1.9)
+		var b := sphere(root, 0.5, off + Vector3(0, 0.22 + layer * 0.34, 0), shroud if i % 3 else shroud2, Vector3(blen, 0.42, 0.55), 10)
+		b.rotation = Vector3(r.randf_range(-0.12, 0.12), r.randf_range(0, TAU), r.randf_range(-0.15, 0.15))
+	# planks and a toppled barrel around the edge
+	for i in 7:
+		var a := float(i) / 7.0 * TAU + r.randf_range(-0.3, 0.3)
+		var p := Vector3(cos(a), 0, sin(a)) * r.randf_range(1.8, 2.4)
+		box(root, Vector3(r.randf_range(1.1, 1.8), 0.05, 0.2), p + Vector3(0, r.randf_range(0.05, 0.35), 0), plank,
+			Vector3(r.randf_range(-25, 25), rad_to_deg(-a) + r.randf_range(-40, 40), r.randf_range(-20, 20)))
+	cyl(root, 0.3, 0.3, 0.85, Vector3(2.1, 0.3, -1.0), rust, Vector3(90, 30, 0), 12)
+	# embers in the heap
+	for i in 5:
+		var a := r.randf_range(0, TAU)
+		sphere(root, 0.07, Vector3(cos(a), 0, sin(a)) * r.randf_range(0.3, 1.1) + Vector3(0, 0.3, 0), ember, Vector3.ONE, 6)
 	var l := OmniLight3D.new()
-	l.light_color = Color(0.5, 0.9, 0.3)
-	l.light_energy = 0.8
-	l.omni_range = 5
-	l.position = Vector3(0, 1.5, 0)
+	l.light_color = Color(1.0, 0.45, 0.15)
+	l.light_energy = 0.7
+	l.omni_range = 4.5
+	l.position = Vector3(0, 1.0, 0)
 	root.add_child(l)
 	return root

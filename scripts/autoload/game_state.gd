@@ -22,7 +22,8 @@ signal victory
 const SAVE_VERSION := 1
 const ALLOWED_REQUESTS := ["start_build", "deposit_pack", "take_from_stash", "assign_job", "repair_walls",
 	"push_survivor", "mark_container_looted", "destroy_nest", "rescue_survivor", "register_kill",
-	"visit_area", "consume_from_stash", "claim_survivor", "craft"]
+	"visit_area", "consume_from_stash", "claim_survivor", "craft",
+	"give_item", "take_from_survivor", "set_survivor_weapon"]
 
 var active := false               # a game is running
 var day := 1
@@ -414,12 +415,13 @@ func repair_walls() -> bool:
 	var wood_needed := int(ceil(missing / 60.0))
 	var have := stash_count("wood")
 	if have <= 0:
-		notify.emit("Need lumber to repair the walls.", "warn")
+		notify.emit("Need wood in the stash to repair the wall.", "warn")
 		return false
 	var use := mini(have, wood_needed)
 	remove_from_stash("wood", use)
 	wall_hp = min(max_wall_hp(), wall_hp + use * 60.0)
-	notify.emit("Walls repaired (%d lumber)." % use, "build")
+	notify.emit("Wall repaired (used %d wood)." % use if wall_hp >= max_wall_hp() - 1.0
+		else "Wall partly repaired (used %d wood). Bring more wood to finish." % use, "build")
 	buildings_changed.emit()
 	mark_dirty()
 	return true
@@ -434,6 +436,10 @@ func damage_walls(amount: float) -> void:
 		notify.emit("The wall has been breached!", "danger")
 		Narrator.say("The wall has been breached!")
 		Net.broadcast_event("breach", {})
+	elif wall_hp < was and not flags.get("wall_repair_hint", false):
+		# the first time the wall takes damage, say how to fix it
+		flags["wall_repair_hint"] = true
+		notify.emit("The wall is damaged. Fix it with wood: walk up to the wall, or use the planning table.", "build")
 	buildings_changed.emit()
 	mark_dirty()
 
@@ -574,6 +580,144 @@ func apply_consumable(survivor_id: String, item: String) -> void:
 	roster_changed.emit()
 
 
+# =================================================================== giving to other survivors
+
+## The weapon a survivor fights with. Someone a person plays uses the one they
+## picked; a companion uses the one picked for them in their gear, else the
+## one they're best with.
+func held_weapon(sid: String) -> String:
+	var r: Dictionary = roster.get(sid, {})
+	var ws: Array = r.get("weapons", [])
+	if ws.is_empty():
+		return "fists"
+	if r.get("gear_set", false) or survivor_controlled_by(sid) != 0:
+		return ws[clampi(int(r.get("equipped", 0)), 0, ws.size() - 1)]
+	var aff: Dictionary = Content.get_entry("survivors", sid).get("affinity", {})
+	var best: String = ws[0]
+	var best_a := -1.0
+	for w in ws:
+		var a := float(aff.get(Content.weapon(w).get("class", ""), 1.0))
+		if a > best_a:
+			best_a = a
+			best = w
+	return best
+
+
+## Roughly how much harm a companion does per second with this weapon (the
+## same sums follower.gd fights with); ranged weapons count a bit extra.
+func weapon_score(sid: String, wid: String) -> float:
+	var w := Content.weapon(wid)
+	var sd := Content.get_entry("survivors", sid)
+	var aff := float(sd.get("affinity", {}).get(w.get("class", ""), 1.0))
+	if w.has("ammo"):
+		var pellets := maxf(1.0, float(w.get("pellets", 1)) * 0.6)
+		return float(w.get("damage", 30)) * pellets * aff * 0.8 * float(w.get("rate", 1.0)) / 1.6 * 1.25
+	var skill := 1.0 + 0.08 * float(sd.get("skills", {}).get("melee", 2))
+	return float(w.get("damage", 10)) * aff * skill * float(w.get("rate", 1.4)) / 1.1
+
+
+## Hand something to another survivor. The giver has already taken it out of
+## their own pack (each player is in charge of their own pack). Food, water
+## and medicine are used on them right away; a weapon goes into a free slot
+## and a companion fights with it if it's better than what they hold;
+## anything else goes into their pack.
+func give_item(sid: String, item: String, count := 1) -> void:
+	var r: Dictionary = roster.get(sid, {})
+	if r.is_empty() or not r.get("alive", false) or count <= 0 or not Content.has_item_or_weapon(item):
+		return
+	var cat: String = Content.item(item).get("category", "")
+	if cat in ["food", "drink", "medical"]:
+		for i in count:
+			apply_consumable(sid, item)
+	elif cat == "weapon":
+		for i in count:
+			_hand_weapon(sid, item)
+	else:
+		var pack: Dictionary = r["pack"]
+		pack[item] = int(pack.get(item, 0)) + count
+	roster_changed.emit()
+	mark_dirty()
+	if Net.is_host():
+		Net.send_survivor_to_owner(sid)
+
+
+func _hand_weapon(sid: String, wid: String) -> void:
+	var r: Dictionary = roster[sid]
+	var ws: Array = r["weapons"]
+	var pack: Dictionary = r["pack"]
+	if not r.has("mags"):
+		r["mags"] = {}
+	var mags: Dictionary = r["mags"]
+	if ws.has(wid):
+		pack[wid] = int(pack.get(wid, 0)) + 1
+		return
+	var played := survivor_controlled_by(sid) != 0
+	var held := held_weapon(sid)
+	var better := ws.is_empty() or weapon_score(sid, wid) > weapon_score(sid, held)
+	if ws.size() >= 3:
+		if played or not better:
+			pack[wid] = int(pack.get(wid, 0)) + 1
+			return
+		# hands full: the weakest one goes into their pack to make room
+		var worst := 0
+		for i in ws.size():
+			if weapon_score(sid, ws[i]) < weapon_score(sid, ws[worst]):
+				worst = i
+		var old: String = ws[worst]
+		pack[old] = int(pack.get(old, 0)) + 1
+		mags.erase(old)
+		ws[worst] = wid
+	else:
+		ws.append(wid)
+	mags[wid] = 0
+	if played:
+		return   # a player picks their own weapon
+	r["equipped"] = maxi(0, ws.find(wid if better else held))
+	r["gear_set"] = true
+
+
+## Take something back from a companion (the taker has already put it in
+## their own pack). from_slot: a weapon they carry ready, not one in the pack.
+## Only companions: someone a person plays looks after their own things.
+func take_from_survivor(sid: String, item: String, count := 1, from_slot := false) -> void:
+	var r: Dictionary = roster.get(sid, {})
+	if r.is_empty() or count <= 0 or survivor_controlled_by(sid) != 0:
+		return
+	var pack: Dictionary = r["pack"]
+	var ws: Array = r["weapons"]
+	if from_slot and ws.has(item):
+		var held := held_weapon(sid)
+		ws.erase(item)
+		r.get("mags", {}).erase(item)
+		if ws.is_empty() or held == item:
+			r["gear_set"] = false
+			r["equipped"] = 0
+		else:
+			r["equipped"] = maxi(0, ws.find(held))
+	elif not from_slot and int(pack.get(item, 0)) > 0:
+		pack[item] = int(pack[item]) - count
+		if int(pack[item]) <= 0:
+			pack.erase(item)
+	else:
+		return
+	roster_changed.emit()
+	mark_dirty()
+
+
+## Pick which of their weapons a companion fights with.
+func set_survivor_weapon(sid: String, wid: String) -> void:
+	var r: Dictionary = roster.get(sid, {})
+	if r.is_empty() or survivor_controlled_by(sid) != 0:
+		return
+	var i: int = r.get("weapons", []).find(wid)
+	if i < 0:
+		return
+	r["equipped"] = i
+	r["gear_set"] = true
+	roster_changed.emit()
+	mark_dirty()
+
+
 func craft(recipe: String) -> void:
 	# Workshop crafting: data could be moved to JSON later (see ROADMAP).
 	var recipes := {
@@ -604,11 +748,28 @@ func recipes() -> Array:
 
 # =================================================================== roster
 
+const MAX_EXPEDITION := 2
+
+
+## How many living survivors are set to come on the road (leaving one out).
+func expedition_count(except_sid := "") -> int:
+	var n := 0
+	for id in roster.keys():
+		if id != except_sid and roster[id]["alive"] and roster[id].get("job", "") == "expedition":
+			n += 1
+	return n
+
+
 func assign_job(survivor_id: String, job: String) -> void:
-	if roster.has(survivor_id):
-		roster[survivor_id]["job"] = job
-		roster_changed.emit()
-		mark_dirty()
+	if not roster.has(survivor_id) or not roster[survivor_id]["alive"]:
+		return
+	if job == "expedition" and roster[survivor_id].get("job", "") != "expedition" and expedition_count(survivor_id) >= MAX_EXPEDITION:
+		notify.emit("Only %d can come with you." % MAX_EXPEDITION, "warn")
+		roster_changed.emit()   # a guest who showed it early gets corrected
+		return
+	roster[survivor_id]["job"] = job
+	roster_changed.emit()
+	mark_dirty()
 
 
 func survivor_controlled_by(sid: String) -> int:
@@ -730,6 +891,21 @@ func destroy_nest(area_id: String, nest_id: String) -> void:
 		Net.broadcast_event("reclaimed", {"area": area_id})
 		event("reclaim", {"area": area_id})
 	mark_dirty()
+
+
+## Nests only appear once the story has introduced them for that district:
+## its reclaim task has been given (or done), or it's already reclaimed.
+## Until then a district has no nest to stumble on.
+func nests_active(area_id: String) -> bool:
+	if area_state(area_id)["reclaimed"]:
+		return true
+	for q in Content.list("quests"):
+		if not quests.has(q["id"]):
+			continue
+		for o in q.get("objectives", []):
+			if o.get("type") == "reclaim" and o.get("area") == area_id:
+				return true
+	return false
 
 
 func districts() -> Array:

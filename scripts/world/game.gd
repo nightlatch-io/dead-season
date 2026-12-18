@@ -30,6 +30,8 @@ var _npc_counter := 0
 var _sync_t := 0.0
 var _spawn_t := 0.0
 var _nest_t: Dictionary = {}
+var _dormant_nests: Dictionary = {}   # nest id -> Interactable, until the story introduces them
+var _area_loaded_ms := 0
 var raid_active := false
 var raid_remaining := 0
 var _raid_t := 0.0
@@ -81,6 +83,7 @@ func _ready() -> void:
 	GameState.dusk_warning.connect(_on_dusk_warning)
 	GameState.buildings_changed.connect(_on_buildings_changed)
 	GameState.victory.connect(func(): hud.banner("WRENFIELD STANDS", "Every district has been reclaimed. The town is ours again.", 10.0, true))
+	GameState.quest_updated.connect(func(_id, _t): _wake_nests_if_due.call_deferred())
 	GameState.season_changed.connect(func(s): hud.banner(s.get("name", "").to_upper(), s.get("desc", ""), 6.0, true))
 
 
@@ -165,6 +168,7 @@ func net_snapshot() -> Dictionary:
 
 
 func load_area(id: String, arrive: Vector2) -> void:
+	_area_loaded_ms = Time.get_ticks_msec()
 	var def := Content.get_entry("areas", id)
 	if def.is_empty():
 		push_error("Unknown area " + id)
@@ -209,6 +213,13 @@ func load_area(id: String, arrive: Vector2) -> void:
 	builder.nests = builder.nests.duplicate()
 	for nid in st["nests"]:
 		builder.nests.erase(nid)
+	# nests the story hasn't introduced yet sleep: hidden, harmless, untargetable
+	_dormant_nests.clear()
+	if not GameState.nests_active(id):
+		for nid in builder.nests.keys():
+			_set_nest_awake(builder.nests[nid], false)
+			_dormant_nests[nid] = builder.nests[nid]
+		builder.nests.clear()
 	_update_gate()
 	# navigation bake (synchronous: happens behind the loading fade)
 	var t0 := Time.get_ticks_msec()
@@ -447,6 +458,7 @@ func _update_roofs(delta := 0.016) -> void:
 #  * fading is only visual: collision and interaction never change.
 const OCC_GHOST := 0.6           # 0 = solid, 1 = invisible (trees, vehicles, walls...)
 const OCC_GHOST_BUILDING := 0.88 # a whole building has layers (roof, walls, rooms)
+const OCC_GHOST_TREE := 0.92     # a canopy is many layers of leaves: fade it almost clear
 const OCC_HOLD := 0.35           # seconds a fade lingers, so it doesn't flicker
 var _occ_t := 0.0
 var _occ_units: Array = []       # {node, box, parts: [[MeshInstance3D, AABB, inverse xform, TriangleMesh]]}
@@ -509,7 +521,7 @@ func _add_occluder(n: Node3D) -> void:
 			if pt[0].get_parent() == n or not subs:
 				_occ_units.append({"node": n, "box": pt[1], "parts": [pt]})
 	else:
-		_occ_units.append({"node": n, "box": box, "parts": parts})
+		_occ_units.append({"node": n, "box": box, "parts": parts, "tree": n.is_in_group("tree")})
 
 
 func _update_occluders(delta: float) -> void:
@@ -543,7 +555,14 @@ func _update_occluders(delta: float) -> void:
 						if is_instance_valid(r):
 							r.set_meta("fade", -1.0)
 				continue
-			if _covers(u, p + Vector3(0, 1.15, 0), cam) or _covers(u, p + Vector3(0, 1.75, 0), cam):
+			var hit := _covers(u, p + Vector3(0, 1.15, 0), cam) or _covers(u, p + Vector3(0, 1.75, 0), cam)
+			if not hit and u.get("tree", false):
+				# leaves come in loose clumps with gaps: also look just beside
+				# and above the character, so a canopy over them always clears
+				var side := camera.global_transform.basis.x * 0.7
+				hit = _covers(u, p + Vector3(0, 1.15, 0) + side, cam) or _covers(u, p + Vector3(0, 1.15, 0) - side, cam) \
+					or _covers(u, p + Vector3(0, 2.4, 0), cam)
+			if hit:
 				_occ_faded[i] = OCC_HOLD
 	for k in _occ_faded.keys():
 		var u: Dictionary = _occ_units[k] if k < _occ_units.size() else {}
@@ -551,7 +570,7 @@ func _update_occluders(delta: float) -> void:
 		if u.is_empty():
 			_occ_faded.erase(k)
 			continue
-		var ghost := OCC_GHOST_BUILDING if not u["node"].get_meta("_roofs", []).is_empty() else OCC_GHOST
+		var ghost := OCC_GHOST_BUILDING if not u["node"].get_meta("_roofs", []).is_empty() else (OCC_GHOST_TREE if u.get("tree", false) else OCC_GHOST)
 		var a := ghost if on else 0.0
 		var done := true
 		for pt in u["parts"]:
@@ -647,6 +666,7 @@ func _host_tick(delta: float) -> void:
 						if z and local_player:
 							z.alert_to(local_player.global_position)
 		# nests keep breeding while players are near
+		_explain_nest_once()
 		for nid in builder.nests.keys():
 			var it: Interactable = builder.nests[nid]
 			if not is_instance_valid(it):
@@ -830,6 +850,13 @@ func _on_buildings_changed() -> void:
 		set_meta("pal_key", pkey)
 		builder.build_palisade()
 		_update_gate()
+		# paths follow the wall (and its breaches): rebake in the background
+		var nav := builder.nav
+		if nav.is_baking():
+			nav.bake_finished.connect(func(): nav.bake_navigation_mesh(true), CONNECT_ONE_SHOT)
+		else:
+			nav.bake_navigation_mesh(true)
+	builder.update_wall_repair()
 
 
 # ====================================================================== interaction
@@ -850,6 +877,11 @@ func on_interact(it: Interactable, player: Player) -> void:
 			show_menu(NoteView.new(it.data.get("text", "")))
 		"plan_table":
 			show_menu(HomesteadMenu.new())
+		"wall_repair":
+			if GameState.stash_count("wood") <= 0:
+				hud.toast("No wood in the stash. Bring wood home to fix the wall.", "warn")
+			else:
+				GameState.req("repair_walls", [])
 		"stash":
 			show_menu(StashMenu.new())
 		"bed":
@@ -1071,6 +1103,49 @@ func damage_zombie_host(n: String, amount: float, dir: Vector3, knock: float, fr
 		return
 	if z.take_hit(amount, dir, knock):
 		_kill(z)
+
+
+## Show or hide a nest and everything that makes it a target.
+func _set_nest_awake(it: Node3D, awake: bool) -> void:
+	if not is_instance_valid(it):
+		return
+	it.visible = awake
+	for c in it.get_children():
+		if c is StaticBody3D:
+			c.collision_layer = 4 if awake else 0
+			if awake:
+				c.add_to_group("nests")
+				c.add_to_group("damageable")
+			else:
+				c.remove_from_group("nests")
+				c.remove_from_group("damageable")
+
+
+## A reclaim task just began here: the sleeping nests wake up.
+func _wake_nests_if_due() -> void:
+	if _dormant_nests.is_empty() or builder == null or not GameState.nests_active(area_id):
+		return
+	for nid in _dormant_nests.keys():
+		var it: Node3D = _dormant_nests[nid]
+		if is_instance_valid(it):
+			_set_nest_awake(it, true)
+			builder.nests[nid] = it
+	_dormant_nests.clear()
+
+
+## The first time a nest is close, say what it is and what burning it does.
+func _explain_nest_once() -> void:
+	if GameState.flags.get("nest_explained", false) or local_player == null:
+		return
+	if Time.get_ticks_msec() - _area_loaded_ms < 7000:
+		return   # let the district's name banner finish first
+	for nid in builder.nests.keys():
+		var it: Node3D = builder.nests[nid]
+		if is_instance_valid(it) and it.global_position.distance_to(local_player.global_position) < 18.0:
+			GameState.flags["nest_explained"] = true
+			var dname: String = Content.get_entry("areas", area_id).get("name", "this district")
+			hud.banner("A NEST", "The dead gather here and more of them rise from it. Hit it until it burns. With every nest gone, %s is reclaimed: far fewer of the dead, and supplies sent home each dawn." % dname, 9.0)
+			return
 
 
 func _damage_nest(body_name: String, amount: float) -> void:
@@ -1304,10 +1379,7 @@ func near_local(pos: Vector3, dist: float) -> bool:
 func near_palisade(pos: Vector3, dist: float) -> bool:
 	if not area_def.has("palisade") or GameState.building_level("palisade") <= 0:
 		return false
-	var c := AreaBuilder._v3(area_def["palisade"].get("center", [0, 0]))
-	var rad := float(area_def["palisade"].get("radius", 26))
-	var d := Vector2(pos.x - c.x, pos.z - c.z).length()
-	return absf(d - rad) < dist
+	return AreaBuilder.palisade_dist(area_def["palisade"], Vector2(pos.x, pos.z)) < dist
 
 
 func homestead_center() -> Vector3:

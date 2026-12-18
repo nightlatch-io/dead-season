@@ -10,6 +10,8 @@ const JOB_DESC := {"idle": "Chops wood, keeps house", "build": "Speeds construct
 	"guard": "Shoots from the watchtower at night", "expedition": "Comes with you on the road (max 2)", "rest": "Recovers faster"}
 
 var pages: Dictionary = {}
+var _pop: Control = null        # the job pop-out, when open
+var _pop_sid := ""              # whose job it is choosing
 
 
 func min_size() -> Vector2:
@@ -38,14 +40,79 @@ func _soft_refresh() -> void:
 
 func refresh(keep_focus := false) -> void:
 	var tab := tabs.current_tab
+	# remember what had focus, so a rebuild lands back on the same button
+	# (a job change or a stash tick must never throw the cursor to the top)
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var in_pop := jobs_open() and f != null and _pop.is_ancestor_of(f)
+	var fkey := ""
+	var fidx := -1
+	if keep_focus and not in_pop and _want_key == "" and _want_idx < 0 and f != null \
+			and tabs.get_current_tab_control().is_ancestor_of(f):
+		fkey = str(f.get_meta("fkey", ""))
+		# count among the same generation of buttons (live, or the ones a
+		# rebuild this frame is about to free)
+		var f_dying := f.is_queued_for_deletion() or UIKit._dying(f, tabs.get_current_tab_control())
+		fidx = _focusables(tabs.get_current_tab_control(), true).filter(func(c): return \
+			(c.is_queued_for_deletion() or UIKit._dying(c, tabs.get_current_tab_control())) == f_dying).find(f)
 	_buildings(pages["Buildings"])
 	_survivors(pages["Survivors"])
 	_defenses(pages["Defenses"])
 	_workshop(pages["Workshop"])
 	_overview(pages["Overview"])
 	tabs.current_tab = tab
-	if keep_focus:
-		UIKit.focus_first(tabs.get_current_tab_control())
+	if keep_focus and not in_pop:
+		if _want_key == "" and _want_idx < 0:
+			_restore_focus(fkey, fidx)
+		# else a focus move is already waiting: it finds the rebuilt button
+
+
+## Focusable controls of a page in order, leaving out ones being freed.
+func _focusables(root: Node, with_dying := false) -> Array:
+	var out := []
+	for c in root.find_children("*", "Control", true, false):
+		if c is Control and c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() \
+				and (with_dying or (not c.is_queued_for_deletion() and not UIKit._dying(c, root))):
+			out.append(c)
+	return out
+
+
+var _want_key := ""     # a focus move waiting for the next frame
+var _want_idx := -1
+
+
+## Focus the control tagged fkey on the current page; else the one at the same
+## position; else the first one. Done a moment later, so any rebuilds queued
+## in between (roster / stash signals) are finished first.
+func _restore_focus(fkey: String, fidx := -1) -> void:
+	_want_key = fkey
+	_want_idx = fidx if fkey == "" else -1
+	if fkey == "" and fidx < 0:
+		_want_idx = 0
+	_apply_focus.call_deferred()
+
+
+func _apply_focus() -> void:
+	var key := _want_key
+	var idx := _want_idx
+	_want_key = ""
+	_want_idx = -1
+	if not is_inside_tree() or jobs_open() or (key == "" and idx < 0):
+		return
+	var list := _focusables(tabs.get_current_tab_control())
+	if list.is_empty():
+		_ensure_focus.call_deferred()
+		return
+	var pick: Control = null
+	if key != "":
+		for c in list:
+			if str(c.get_meta("fkey", "")) == key:
+				pick = c
+				break
+	if pick == null and idx >= 0:
+		pick = list[mini(idx, list.size() - 1)]
+	if pick == null:
+		pick = list[0]
+	pick.grab_focus()
 
 
 func _cost_text(cost: Dictionary) -> String:
@@ -163,6 +230,7 @@ func _buildings(box: VBoxContainer) -> void:
 					Audio.sfx("hammer")
 				var btn := UIKit.button("%s %s  ·  %d h" % ["Upgrade to" if lvl > 0 else "Build", nxt.get("name", ""), int(nxt.get("hours", 0))], do_build, 520)
 				btn.disabled = not GameState.can_afford(nxt.get("cost", {}))
+				btn.set_meta("fkey", "build:" + id)
 				var gets := _reward_lines(cur.get("bonus", {}), nxt.get("bonus", {}))
 				var reward_txt := "[color=#c9a45c][b]Reward:[/b][/color] " + ("; ".join(gets) if not gets.is_empty() else "a sturdier building")
 				var rl := UIKit.rich(reward_txt)
@@ -211,13 +279,9 @@ func _survivors(box: VBoxContainer) -> void:
 			row.add_child(pl)
 		else:
 			var job: String = r.get("job", "idle")
-			var cycle := func():
-				var i := JOBS.find(job)
-				var nj: String = JOBS[(i + 1) % JOBS.size()]
-				if nj == "expedition" and GameState.roster.values().filter(func(x): return x.get("job") == "expedition").size() >= 2:
-					nj = JOBS[(i + 2) % JOBS.size()]
-				GameState.req("assign_job", [sid, nj])
-			var jb := UIKit.button("Job: %s" % job.capitalize(), cycle, 240)
+			var jb := UIKit.button("Job: %s" % job.capitalize(), func(): pass, 240)
+			jb.pressed.connect(func(): _open_jobs(sid, jb))
+			jb.set_meta("fkey", "job:" + sid)
 			UIKit.speak_on_focus(jb, JOB_DESC.get(job, ""))
 			row.add_child(jb)
 			var play := func():
@@ -234,8 +298,134 @@ func _survivors(box: VBoxContainer) -> void:
 					g.load_area("homestead", Vector2(g.local_player.global_position.x, g.local_player.global_position.z))
 			var pb := UIKit.button("Play as", play, 140)
 			UIKit.speak_on_focus(pb, sd.get("bio", ""))
+			pb.set_meta("fkey", "play:" + sid)
 			row.add_child(pb)
 		box.add_child(row)
+
+
+## The job pop-out: every job with what it does, the current one marked and
+## focused. Choosing one assigns it; B closes just the pop-out. Focus goes
+## back to that survivor's job button either way.
+func _open_jobs(sid: String, anchor: Button) -> void:
+	_close_jobs(false)
+	if not GameState.roster.has(sid):
+		return
+	_pop_sid = sid
+	var cur: String = GameState.roster[sid].get("job", "idle")
+	var blocker := Control.new()
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	blocker.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed:
+			_close_jobs())
+	add_child(blocker)
+	_pop = blocker
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blocker.add_child(dim)
+	var box := UIKit.panel(Vector2(0, 0))
+	blocker.add_child(box)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	box.add_child(vb)
+	var who: String = str(Content.get_entry("survivors", sid).get("name", sid)).split(" ")[0]
+	var title := UIKit.label("Job for %s" % who, 22, UIKit.GOLD, UIKit.heading_font)
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	vb.add_child(title)
+	var exp_full := GameState.expedition_count(sid) >= GameState.MAX_EXPEDITION
+	var btns: Array[Button] = []
+	var cur_btn: Button = null
+	for j in JOBS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		vb.add_child(row)
+		var nm: String = j.capitalize() + ("  (now)" if j == cur else "")
+		var b := UIKit.button(nm, func(): _choose_job(sid, j), 200)
+		b.name = "Job_" + j
+		b.set_meta("job", j)
+		var desc: String = JOB_DESC.get(j, "")
+		if j == "expedition" and exp_full and cur != "expedition":
+			b.disabled = true
+			desc = "Only %d can come with you. Both places are taken." % GameState.MAX_EXPEDITION
+		if j == cur:
+			b.add_theme_color_override("font_color", UIKit.GOLD)
+			b.add_theme_color_override("font_focus_color", UIKit.GOLD)
+			cur_btn = b
+		UIKit.speak_on_focus(b, desc)
+		row.add_child(b)
+		var dl := UIKit.label(desc, 17, UIKit.MUTED)
+		dl.custom_minimum_size = Vector2(330, 0)
+		dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(dl)
+		btns.append(b)
+	vb.add_child(UIKit.prompt_line("{ui_accept} choose    {ui_cancel} back", 16))
+	# the d-pad stays inside the pop-out (up/down wrap around)
+	for i in btns.size():
+		var b := btns[i]
+		var up := btns[posmod(i - 1, btns.size())]
+		var dn := btns[(i + 1) % btns.size()]
+		b.focus_neighbor_top = b.get_path_to(up)
+		b.focus_neighbor_bottom = b.get_path_to(dn)
+		b.focus_neighbor_left = b.get_path_to(b)
+		b.focus_neighbor_right = b.get_path_to(b)
+		b.focus_next = b.get_path_to(dn)
+		b.focus_previous = b.get_path_to(up)
+	(cur_btn if cur_btn else btns[0]).grab_focus()
+	# sit beside the job button (or below it if there's no room)
+	box.reset_size()
+	await get_tree().process_frame
+	if not is_instance_valid(box) or not is_instance_valid(anchor):
+		return
+	box.reset_size()
+	var r := anchor.get_global_rect()
+	var vp := get_viewport_rect().size
+	var pos := Vector2(r.end.x + 10, r.position.y - 40)
+	if pos.x + box.size.x > vp.x - 8:
+		pos.x = r.position.x - box.size.x - 10
+	pos.x = clampf(pos.x, 8, maxf(8.0, vp.x - box.size.x - 8))
+	pos.y = clampf(pos.y, 8, maxf(8.0, vp.y - box.size.y - 8))
+	box.global_position = pos
+
+
+func _choose_job(sid: String, job: String) -> void:
+	_close_jobs(false)
+	if GameState.roster.has(sid) and GameState.roster[sid].get("job", "") != job:
+		GameState.req("assign_job", [sid, job])
+		# a co-op guest waits for the host; show the choice right away
+		if not Net.is_host():
+			GameState.roster[sid]["job"] = job
+	_restore_focus("job:" + sid)
+	refresh(true)
+
+
+## Close the pop-out; focus goes back to its survivor's job button.
+func _close_jobs(refocus := true) -> void:
+	var had := _pop != null
+	if _pop and is_instance_valid(_pop):
+		_pop.queue_free()
+	_pop = null
+	var sid := _pop_sid
+	_pop_sid = ""
+	if had and refocus:
+		_restore_focus("job:" + sid)
+
+
+func jobs_open() -> bool:
+	return _pop != null and is_instance_valid(_pop)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if jobs_open():
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+			Audio.ui("ui_back")
+			_close_jobs()
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("tab_next") or event.is_action_pressed("tab_prev"):
+			get_viewport().set_input_as_handled()
+		return
+	super._unhandled_input(event)
 
 
 func _best(sd: Dictionary) -> String:
@@ -250,11 +440,13 @@ func _defenses(box: VBoxContainer) -> void:
 	var guards := mini(GameState._count_job("guard"), int(GameState.bonus("guard_slots")))
 	var t := "[b]Defense[/b]  %d\n[b]Tonight[/b]  about %d of the dead\n[b]Walls[/b]  %d / %d\n[b]Guards[/b]  %d of %d\n" % [int(GameState.defense_rating()), int(GameState.raid_threat()),
 		int(GameState.wall_hp), int(GameState.max_wall_hp()), guards, int(GameState.bonus("guard_slots"))]
+	t += "\nRaids wear the wall down. Repair it with wood from the stash: press the button below, or walk up to the wall. You have %d wood." % GameState.stash_count("wood")
 	var rt := UIKit.rich(t)
 	rt.add_theme_font_size_override("normal_font_size", 24)
 	rt.add_theme_font_size_override("bold_font_size", 24)
 	box.add_child(rt)
-	var rep := UIKit.button("Repair walls (lumber)", func(): GameState.req("repair_walls", []), 420)
+	var rep := UIKit.button("Repair the wall (uses wood)", func(): GameState.req("repair_walls", []), 420)
+	rep.set_meta("fkey", "repair")
 	UIKit.speak_on_focus(rep, Narrator.line("Be home at nightfall and you fight the raid yourself. Stay away, and the walls and guards must hold on their own."))
 	rep.disabled = GameState.wall_hp >= GameState.max_wall_hp() or GameState.stash_count("wood") <= 0
 	box.add_child(rep)
@@ -273,6 +465,7 @@ func _workshop(box: VBoxContainer) -> void:
 		var b := UIKit.item_button(id, "Make %d %s%s" % [gives, Content.item_name(id), "" if tier >= req_tier else "  (better workshop)"],
 			func(): GameState.req("craft", [id]), 460)
 		b.disabled = tier < req_tier or not GameState.can_afford(needs)
+		b.set_meta("fkey", "craft:" + id)
 		row.add_child(b)
 		row.add_child(UIKit.cost_row(needs, 34))
 		box.add_child(row)

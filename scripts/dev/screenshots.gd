@@ -83,6 +83,14 @@ func run(dir: String) -> void:
 		await shot("bar_%dx%d" % [get_window().size.x, get_window().size.y])
 		get_tree().quit()
 		return
+	if "--wall-tour" in OS.get_cmdline_user_args():
+		await _wall_tour(main)
+		get_tree().quit()
+		return
+	if "--gear-tour" in OS.get_cmdline_user_args():
+		await _gear_tour(main)
+		get_tree().quit()
+		return
 	if "--tutorial" in OS.get_cmdline_user_args():
 		await _tutorial_tour(main)
 		return
@@ -370,6 +378,36 @@ func _tutorial_tour(main: Node) -> void:
 		game.local_player.global_position = Vector3(-30 + 0.985 * 2.0, 0.2, 12 + 0.174 * 2.0)
 		await wait(1.5)
 		await shot("t15_barn_inside")
+	if OS.get_cmdline_user_args().has("--nest"):
+		GameState.start_quest("reclaim_outskirts", true)
+		game.load_area("outskirts", Vector2.INF)
+		await wait(2.0)
+		for nid in game.builder.nests.keys():
+			var np: Vector3 = game.builder.nests[nid].global_position
+			game.local_player.global_position = np + Vector3(0, 0.1, 6.5)
+			game.local_player.look_at(np, Vector3.UP)
+		game.cam_dist = 14.0
+		await wait(3.0)
+		await shot("t19_nest")
+	if OS.get_cmdline_user_args().has("--jobs"):   # the planner's job pop-out
+		var hm: Control = HomesteadMenu.new()
+		game.show_menu(hm)
+		await wait(1.0)
+		for jt in hm.tabs.get_tab_count():
+			if hm.tabs.get_tab_title(jt) == "Survivors":
+				hm.tabs.current_tab = jt
+		hm._after_tab()
+		await wait(0.4)
+		var jl: Array = hm.tabs.get_current_tab_control().find_children("*", "Button", true, false).filter(
+			func(c): return str(c.get_meta("fkey", "")).begins_with("job:"))
+		if not jl.is_empty():
+			jl[jl.size() - 1].grab_focus()
+			await wait(0.2)
+			jl[jl.size() - 1].pressed.emit()
+			await wait(0.5)
+			await shot("t20_job_popout")
+		game.close_menus_for_test()
+		await wait(0.3)
 	if OS.get_cmdline_user_args().has("--stash"):
 		var sm: Control = StashMenu.new()
 		game.show_menu(sm)
@@ -398,3 +436,99 @@ func _tutorial_tour(main: Node) -> void:
 		await shot("t18_options_units")
 		op.queue_free()
 	get_tree().quit()
+
+
+## --wall-tour: the homestead wall round the barn, the gate, the repair prompt,
+## a breach, and the player standing behind a tall tree (canopy fades).
+## Backpack sharing: the Give to... pop-out and a survivor's gear.
+func _gear_tour(main: Node) -> void:
+	Settings._set_pad(true)
+	main.new_game("tobias")
+	await wait(1.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	if game.tutorial and is_instance_valid(game.tutorial):
+		game.tutorial.finish()
+	var p: Node = game.local_player
+	p.add_to_pack("bandage", 2)
+	p.add_to_pack("pistol_ammo", 10)
+	p.add_to_pack("canned_beans", 2)
+	var m: Control = InventoryMenu.new()
+	game.show_menu(m)
+	await wait(1.0)
+	await shot("g1_backpack_give")
+	m._open_give("bandage", false, null)
+	await wait(0.8)
+	await shot("g2_give_bandage")
+	m._pop.close()
+	m._open_give("pistol_ammo", false, null)
+	await wait(0.8)
+	await shot("g3_give_ammo")
+	m._pop._give_to(load("res://scripts/ui/survivor_gear.gd").nearby(game, p)[0])
+	await wait(0.5)
+	m.tabs.current_tab = 3
+	m._after_tab()
+	await wait(0.8)
+	await shot("g4_survivors_tab")
+	m._open_gear(load("res://scripts/ui/survivor_gear.gd").nearby(game, p)[0])
+	await wait(0.8)
+	await shot("g5_gear_view")
+
+
+func _wall_tour(main: Node) -> void:
+	main.new_game("tobias")
+	await wait(1.0)
+	var game: Node = get_tree().get_first_node_in_group("game_world")
+	if game.tutorial and is_instance_valid(game.tutorial):
+		game.tutorial.finish()
+	DevConsole.commands["build"]["cb"].call(["palisade", "2"])
+	GameState.set_time(1, 10.0 * 60)
+	GameState.set_weather("clear")
+	var pl: Node3D = game.local_player
+	for spot in [["w0_overview", Vector3(0, 0, 0), 80.0], ["w1_barn", Vector3(-19, 0, 12), 30.0], ["w2_gate", Vector3(0, 0, 25), 22.0],
+			["w3_east", Vector3(22, 0, 2), 30.0], ["w3b_north", Vector3(0, 0, -22), 30.0]]:
+		pl.global_position = spot[1]
+		game.cam_dist = spot[2]
+		await wait(3.0)
+		print("wall tour ", spot[0], " player at ", pl.global_position)
+		await shot(spot[0])
+	# damaged: the prompt shows at the wall
+	GameState.add_to_stash("wood", 10)
+	GameState.damage_walls(300.0)
+	pl.global_position = Vector3(-23.0, 0, -6.0)
+	game.cam_dist = 14.0
+	await wait(2.5)
+	await shot("w4_repair_prompt")
+	if pl.interact_target:
+		game.on_interact(pl.interact_target, pl)
+	await wait(1.0)
+	await shot("w5_repaired")
+	# breached: a few stretches fall
+	GameState.wall_hp = 0.0
+	GameState.buildings_changed.emit()
+	await wait(1.0)
+	var b = game.builder
+	if b.wall_gaps.size() > 1:
+		var line: PackedVector2Array = AreaBuilder.palisade_line(b.area["palisade"])
+		var at: Array = AreaBuilder._line_at(line, AreaBuilder._line_cum(line), (float(b.wall_gaps[1][0]) + float(b.wall_gaps[1][1])) / 2.0)
+		pl.global_position = Vector3(at[0].x, 0, at[0].y)
+	game.cam_dist = 20.0
+	await wait(3.0)
+	await shot("w6_breach")
+	# tree cover: stand just behind a tall tree, as seen from the camera
+	var best: Node3D = null
+	var best_h := 0.0
+	for tr in get_tree().get_nodes_in_group("choppable"):
+		var t3: Node3D = tr
+		var h := 0.0
+		for mi in t3.find_children("*", "MeshInstance3D", true, false):
+			h = maxf(h, ((mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()).end.y)
+		if h > best_h and t3.global_position.length() < 50.0:
+			best_h = h
+			best = t3
+	if best:
+		var back: Vector3 = game.camera.global_transform.basis.z
+		back.y = 0
+		pl.global_position = best.global_position - back.normalized() * 1.2
+		game.cam_dist = 18.0
+		await wait(3.0)
+		await shot("w7_tree_cover")

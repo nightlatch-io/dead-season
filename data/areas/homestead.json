@@ -27,8 +27,11 @@
      0,
      2
     ],
-    "radius": 27,
-    "gate_angle": 90,
+    "points": [[-24.3, 19.9], [-13, 30], [13, 30], [28.5, 22], [28.5, -12], [23, -26.5], [-12, -29], [-27, -24], [-22.4, 6.5]],
+    "gate": [
+     0,
+     30
+    ],
     "gate_width": 7
    },
    "plots": [
@@ -177,7 +180,7 @@
       1,
       -2.2
      ],
-     "text": "Ma's note, pinned under a jar:\n\n'The dead don't sleep, but they slow in the cold. When the first snow comes we must have wood split and the larder full. Bring everyone home before the light goes. Always before the light goes.'"
+     "text": "A note on the kitchen table, in Ruth Ashby's handwriting:\n\n'Will, the radio says the dead slow down in the cold, but they don't stop. Before the first snow we need the wood split and the pantry full. Get everyone inside before dark, every night. I'm going to my sister's in Wrenfield. Back by Sunday. R.'"
     }
    ],
    "props": [
@@ -253,8 +256,8 @@
     {
      "type": "scarecrow",
      "pos": [
-      -22,
-      6
+      -33,
+      -9
      ]
     },
     {
@@ -319,8 +322,8 @@
     {
      "type": "sign",
      "pos": [
-      3.5,
-      28
+      5.5,
+      33
      ],
      "text": "ASHBY HOLLOW\nfresh eggs - honey"
     },

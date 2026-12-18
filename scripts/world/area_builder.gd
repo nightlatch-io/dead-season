@@ -10,6 +10,7 @@ var nav: NavigationRegion3D
 var interactables: Dictionary = {}
 var plots: Dictionary = {}
 var palisade: Node3D
+var _pal_line := PackedVector2Array()
 var heat: Array = []          # [Vector3, radius]
 var nests: Dictionary = {}
 var avoid_points: Array = []  # [Vector2, radius]
@@ -401,6 +402,7 @@ func _interactable(d: Dictionary) -> void:
 		"nest":
 			var n := Props.nest()
 			it.add_child(n)
+			Props.tag_label(it, "Nest: burn it", Vector3(0, 2.0, 0), 22, Color(1.0, 0.7, 0.45))
 			it.remove_from_group("interactable")
 			var body := StaticBody3D.new()
 			body.name = "nest_" + str(d.get("id", "nest"))
@@ -452,24 +454,121 @@ func refresh_plot(id: String) -> void:
 		heat.append([holder.position, 9.0])
 
 
+## The wall's line on the ground, as (x, z) points. Data gives either a run of
+## "points" (open ends butt against a building such as the barn, or "closed")
+## or the older "center" + "radius" circle.
+static func palisade_line(cfg: Dictionary) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if cfg.has("points"):
+		for p in cfg["points"]:
+			pts.append(_v2(p))
+		if bool(cfg.get("closed", false)) and pts.size() > 2:
+			pts.append(pts[0])
+		return pts
+	var c := _v2(cfg.get("center", [0, 0]))
+	var rad := float(cfg.get("radius", 26))
+	for i in 65:
+		var a := TAU * i / 64.0
+		pts.append(c + Vector2(cos(a), sin(a)) * rad)
+	return pts
+
+
+## Where the gate sits (it is snapped onto the wall line).
+static func palisade_gate(cfg: Dictionary) -> Vector2:
+	if cfg.has("gate"):
+		return _v2(cfg["gate"])
+	var a := deg_to_rad(float(cfg.get("gate_angle", 90)))
+	return _v2(cfg.get("center", [0, 0])) + Vector2(cos(a), sin(a)) * float(cfg.get("radius", 26))
+
+
+## Distance on the ground from p to the wall line.
+static func palisade_dist(cfg: Dictionary, p: Vector2, line := PackedVector2Array()) -> float:
+	if line.is_empty():
+		line = palisade_line(cfg)
+	var best := INF
+	for i in line.size() - 1:
+		best = minf(best, Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1]).distance_to(p))
+	return best
+
+
+## Lengths along the line at each point.
+static func _line_cum(line: PackedVector2Array) -> PackedFloat32Array:
+	var cum := PackedFloat32Array([0.0])
+	for i in range(1, line.size()):
+		cum.append(cum[i - 1] + line[i].distance_to(line[i - 1]))
+	return cum
+
+
+## [position, direction] at distance s along the line.
+static func _line_at(line: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Array:
+	for i in line.size() - 1:
+		if s <= cum[i + 1] or i == line.size() - 2:
+			var seg := cum[i + 1] - cum[i]
+			var t := clampf((s - cum[i]) / maxf(seg, 0.001), 0.0, 1.0)
+			return [line[i].lerp(line[i + 1], t), (line[i + 1] - line[i]).normalized()]
+	return [line[0], Vector2.RIGHT]
+
+
+## Distance along the line of the point on it closest to p.
+static func _line_project(line: PackedVector2Array, cum: PackedFloat32Array, p: Vector2) -> float:
+	var best := INF
+	var bs := 0.0
+	for i in line.size() - 1:
+		var q := Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])
+		if q.distance_to(p) < best:
+			best = q.distance_to(p)
+			bs = cum[i] + q.distance_to(line[i])
+	return bs
+
+
+var palisade_body: StaticBody3D      # the wall's colliders (under Nav: paths go round it, through the gate)
+var wall_repairs: Array = []         # "Repair wall" spots along the inside of the wall
+var wall_gaps: Array = []            # [from, to] distances along the line with no wall (gate, breaches)
+const WALL_THICK := 0.7
+const WALL_H := 4.0
+
+
 func build_palisade() -> void:
-	if palisade and is_instance_valid(palisade):
-		palisade.queue_free()
+	for old in [palisade, palisade_body]:
+		if old and is_instance_valid(old):
+			# out of the tree now, so a navmesh rebake this frame doesn't see it
+			old.get_parent().remove_child(old)
+			old.queue_free()
+	palisade_body = null
+	wall_repairs.clear()
+	wall_gaps.clear()
 	palisade = Node3D.new()
 	palisade.name = "Palisade"
-	root.add_child(palisade)  # outside Nav: the dead path straight at it and must break through
+	root.add_child(palisade)
 	var cfg: Dictionary = area["palisade"]
 	var lvl := GameState.building_level("palisade")
 	if lvl <= 0:
 		return
-	var c := _v3(cfg.get("center", [0, 0]))
-	var rad := float(cfg.get("radius", 26))
-	var gate_a := deg_to_rad(float(cfg.get("gate_angle", 90)))
+	var line := palisade_line(cfg)
+	var cum := _line_cum(line)
+	var total: float = cum[cum.size() - 1]
+	var closed := line[0].distance_to(line[line.size() - 1]) < 0.01
+	var c2 := _v2(cfg.get("center", [0, 0]))
 	var gate_w := float(cfg.get("gate_width", 7))
-	var gate_half := gate_w / 2.0 / rad
+	var gate_s := _line_project(line, cum, palisade_gate(cfg))
 	var breached := GameState.wall_hp <= 0.0
-	var spacing := 0.55
-	var count := int(TAU * rad / spacing)
+	var r := Props.rng_for(77)
+	wall_gaps.append([gate_s - gate_w / 2.0, gate_s + gate_w / 2.0])
+	if breached:
+		# a few stretches pushed flat; the rest still stands
+		var want := 4
+		var tries := 0
+		while wall_gaps.size() < want + 1 and tries < 200:
+			tries += 1
+			var s := r.randf_range(4.0, total - 4.0)
+			var ok := true
+			for g in wall_gaps:
+				if s > float(g[0]) - 6.0 and s < float(g[1]) + 6.0:
+					ok = false
+			if ok:
+				var w := r.randf_range(3.5, 4.5)
+				wall_gaps.append([s - w / 2.0, s + w / 2.0])
+	# posts
 	var post := CylinderMesh.new()
 	post.top_radius = 0.24
 	post.bottom_radius = 0.28
@@ -484,61 +583,85 @@ func build_palisade() -> void:
 	tip.rings = 1
 	var xs: Array[Transform3D] = []
 	var tips: Array[Transform3D] = []
-	var r := Props.rng_for(77)
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.add_to_group("palisade")
-	palisade.add_child(body)
-	var seg_len := 12
-	var seg_pts: Array = []
-	for i in count:
-		var a := TAU * i / count
-		var da := absf(wrapf(a - gate_a, -PI, PI))
-		if da < gate_half:
+	var n := maxi(2, roundi(total / 0.55))
+	for i in n + (0 if closed else 1):
+		var s := total * i / n
+		if absf(s - gate_s) < gate_w / 2.0:
 			continue
-		var p := c + Vector3(cos(a), 0, sin(a)) * rad
+		var at := _line_at(line, cum, s)
+		var p2: Vector2 = at[0]
+		var d2: Vector2 = at[1]
+		var p := Vector3(p2.x, 0, p2.y)
 		var h := post.height * r.randf_range(0.9, 1.08)
-		var fallen := breached and r.randf() < 0.18
 		var basis := Basis(Vector3.UP, r.randf() * TAU)
+		var fallen := _in_gap(s, 1) and r.randf() < 0.75
+		if _in_gap(s, 1) and not fallen:
+			continue   # torn out
 		if fallen:
-			basis = Basis(Vector3(-sin(a), 0, cos(a)), deg_to_rad(r.randf_range(50, 85))) * basis
+			basis = Basis(Vector3(d2.x, 0, d2.y), deg_to_rad(r.randf_range(50, 85) * (1 if r.randf() < 0.5 else -1))) * basis
 		xs.append(Transform3D(basis.scaled(Vector3(1, h / post.height, 1)), p + Vector3(0, h / 2 if not fallen else 0.5, 0)))
 		if not fallen:
 			tips.append(Transform3D(basis, p + Vector3(0, h + 0.3, 0)))
-		seg_pts.append(p)
-		if seg_pts.size() >= seg_len:
-			_seg_collider(body, seg_pts, breached)
-			seg_pts = [p]
-	if seg_pts.size() > 1:
-		_seg_collider(body, seg_pts, breached)
 	_multimesh(palisade, post, xs, Mats.wood(Color(0.34, 0.25, 0.16)))
 	_multimesh(palisade, tip, tips, Mats.wood(Color(0.42, 0.32, 0.2)))
-	# braces and iron plates on higher levels
+	# colliders: straight runs of at most 6 m along each stretch that stands
+	palisade_body = Props.body(nav)
+	palisade_body.name = "PalisadeWall"
+	palisade_body.add_to_group("palisade")
+	for run in _solid_runs(total):
+		for i in line.size() - 1:
+			var a := maxf(float(run[0]), cum[i])
+			var b := minf(float(run[1]), cum[i + 1])
+			if b - a < 0.05:
+				continue
+			var pieces := maxi(1, ceili((b - a) / 6.0))
+			for k in pieces:
+				var u := lerpf(a, b, float(k) / pieces)
+				var v := lerpf(a, b, float(k + 1) / pieces)
+				# overlap at corners and joints; stop flush at an open end
+				var e0 := 0.0 if (u < 0.01 and not closed) else WALL_THICK / 2.0
+				var e1 := 0.0 if (v > total - 0.01 and not closed) else WALL_THICK / 2.0
+				var d := (line[i + 1] - line[i]).normalized()
+				var pa := line[i] + d * (u - cum[i] - e0)
+				var pb := line[i] + d * (v - cum[i] + e1)
+				var mid := (pa + pb) / 2.0
+				Props.col_box(palisade_body, Vector3(pa.distance_to(pb), WALL_H, WALL_THICK), Vector3(mid.x, WALL_H / 2.0, mid.y),
+					Vector3(0, rad_to_deg(atan2(-d.y, d.x)), 0))
+	# braces and iron plates on higher levels, on the outside face
 	if lvl >= 2:
 		var plate := BoxMesh.new()
 		plate.size = Vector3(1.6, 1.2, 0.08) if lvl >= 3 else Vector3(2.0, 0.18, 0.12)
 		var pxs: Array[Transform3D] = []
-		var n2 := int(TAU * rad / 2.2)
+		var n2 := maxi(1, int(total / 2.2))
 		for i in n2:
-			var a := TAU * i / n2
-			if absf(wrapf(a - gate_a, -PI, PI)) < gate_half + 0.04:
+			var s := total * (i + 0.5) / n2
+			if _in_gap(s, 0, 1.0):
 				continue
-			var p := c + Vector3(cos(a), 0, sin(a)) * (rad + 0.32)
-			var b := Basis(Vector3.UP, -a + PI / 2)
+			var at := _line_at(line, cum, s)
+			var p2: Vector2 = at[0]
+			var d2: Vector2 = at[1]
+			var out := Vector2(d2.y, -d2.x)
+			if (p2 - c2).dot(out) < 0.0:
+				out = -out
+			var p := Vector3(p2.x + out.x * 0.32, 0, p2.y + out.y * 0.32)
+			var b := Basis(Vector3.UP, atan2(-d2.y, d2.x))
 			if lvl < 3:
 				b = b * Basis(Vector3(0, 0, 1), deg_to_rad(25 if i % 2 == 0 else -25))
 			pxs.append(Transform3D(b, p + Vector3(0, 1.4 if lvl >= 3 else 1.6, 0)))
 		_multimesh(palisade, plate, pxs, Mats.metal(Color(0.3, 0.28, 0.25)) if lvl >= 3 else Mats.wood(Color(0.4, 0.3, 0.2)))
-	# gate
+	# gate: its doors are outside Nav, so paths always lead through it; at
+	# night (closed) the dead pile up against it and batter the wall
+	var g_at := _line_at(line, cum, gate_s)
+	var g2: Vector2 = g_at[0]
+	var gd: Vector2 = g_at[1]
 	var gate := StaticBody3D.new()
 	gate.name = "Gate"
 	gate.collision_layer = 1
 	gate.add_to_group("palisade")
 	gate.add_to_group("gate")
 	palisade.add_child(gate)
-	var gp := c + Vector3(cos(gate_a), 0, sin(gate_a)) * rad
-	gate.position = gp
-	gate.rotation.y = -gate_a + PI / 2
+	gate.position = Vector3(g2.x, 0, g2.y)
+	gate.rotation.y = atan2(-gd.y, gd.x)
 	for side in [-1, 1]:
 		var door := Node3D.new()
 		door.name = "Door%d" % side
@@ -547,6 +670,8 @@ func build_palisade() -> void:
 		Props.box(door, Vector3(gate_w / 2 - 0.1, 3.2, 0.25), Vector3(-side * (gate_w / 4), 1.6, 0), Mats.wood(Color(0.3, 0.22, 0.14)))
 		Props.box(door, Vector3(gate_w / 2 - 0.1, 0.25, 0.3), Vector3(-side * (gate_w / 4), 2.4, 0.05), Mats.metal(Color(0.2, 0.18, 0.16)))
 		Props.box(door, Vector3(gate_w / 2 - 0.1, 0.25, 0.3), Vector3(-side * (gate_w / 4), 0.8, 0.05), Mats.metal(Color(0.2, 0.18, 0.16)))
+		# each door leaf is solid too, so an open door can't be walked through
+		Props.col_box(Props.body(door), Vector3(gate_w / 2 - 0.3, 3.2, 0.25), Vector3(-side * (gate_w / 4 + 0.1), 1.6, 0))
 	var gc := CollisionShape3D.new()
 	var gs := BoxShape3D.new()
 	gs.size = Vector3(gate_w, 3.2, 0.5)
@@ -556,9 +681,11 @@ func build_palisade() -> void:
 	gate.add_child(gc)
 	for side in [-1, 1]:
 		var tower := Node3D.new()
-		tower.position = gp + Vector3(cos(gate_a + PI / 2), 0, sin(gate_a + PI / 2)) * side * (gate_w / 2 + 0.6)
+		var tp: Vector2 = g2 + gd * float(side) * (gate_w / 2 + 0.6)
+		tower.position = Vector3(tp.x, 0, tp.y)
 		palisade.add_child(tower)
 		Props.cyl(tower, 0.4, 0.45, 4.6, Vector3(0, 2.3, 0), Mats.wood(Color(0.3, 0.22, 0.14)))
+		Props.col_cyl(palisade_body, 0.5, 4.6, Vector3(tp.x, 2.3, tp.y))
 		var torch := OmniLight3D.new()
 		torch.light_color = Color(1.0, 0.55, 0.25)
 		torch.light_energy = 1.8
@@ -568,22 +695,56 @@ func build_palisade() -> void:
 		torch.add_to_group("flicker")
 		tower.add_child(torch)
 		tower.add_child(Props.fire_particles(Vector3(0, 4.7, 0), 0.15, 0.4))
+	# repair spots every 4 m along the inside face (shown only while damaged)
+	var spots := maxi(1, int(total / 4.0))
+	for i in spots:
+		var s := total * (i + 0.5) / spots
+		if absf(s - gate_s) < gate_w / 2.0 + 1.0:
+			continue
+		var at := _line_at(line, cum, s)
+		var p2: Vector2 = at[0]
+		var d2: Vector2 = at[1]
+		var inward := Vector2(-d2.y, d2.x)
+		if (c2 - p2).dot(inward) < 0.0:
+			inward = -inward
+		var it := Interactable.new()
+		it.setup({"type": "wall_repair", "id": "wall_repair_%d" % i, "label": "Repair wall (uses wood)"})
+		it.position = Vector3(p2.x + inward.x * 0.9, 0, p2.y + inward.y * 0.9)
+		it.radius = 2.6
+		palisade.add_child(it)
+		wall_repairs.append(it)
+	update_wall_repair()
 
 
-func _seg_collider(body: StaticBody3D, pts: Array, breached: bool) -> void:
-	if breached:
-		return
-	var a: Vector3 = pts[0]
-	var b: Vector3 = pts[pts.size() - 1]
-	var mid := (a + b) / 2
-	var d := b - a
-	var cs := CollisionShape3D.new()
-	var s := BoxShape3D.new()
-	s.size = Vector3(0.7, 3.6, d.length() + 0.6)
-	cs.shape = s
-	cs.position = mid + Vector3(0, 1.8, 0)
-	cs.rotation.y = atan2(d.x, d.z)
-	body.add_child(cs)
+## The repair prompt shows along the wall only while the wall is damaged.
+func update_wall_repair() -> void:
+	var on := GameState.building_level("palisade") > 0 and GameState.wall_hp < GameState.max_wall_hp() - 1.0
+	for it in wall_repairs:
+		if is_instance_valid(it):
+			it.visible = on
+
+
+## Is distance s along the line inside the gate or a breach? (from index `first`)
+func _in_gap(s: float, first := 0, pad := 0.0) -> bool:
+	for i in range(first, wall_gaps.size()):
+		if s > float(wall_gaps[i][0]) - pad and s < float(wall_gaps[i][1]) + pad:
+			return true
+	return false
+
+
+## The stretches of the line where the wall stands: [from, to] distances.
+func _solid_runs(total: float) -> Array:
+	var gaps := wall_gaps.duplicate()
+	gaps.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var runs: Array = []
+	var s := 0.0
+	for g in gaps:
+		if float(g[0]) > s:
+			runs.append([s, minf(float(g[0]), total)])
+		s = maxf(s, float(g[1]))
+	if s < total:
+		runs.append([s, total])
+	return runs
 
 
 static func _multimesh(parent: Node3D, mesh: Mesh, xs: Array[Transform3D], mat: Material) -> void:
@@ -608,9 +769,9 @@ func _blocked(p: Vector2, extra := 0.0, check_road := true) -> bool:
 			if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < float(r[2]) + 1.5 + extra:
 				return true
 	if area.has("palisade"):
-		var c := _v2(area["palisade"].get("center", [0, 0]))
-		var rad := float(area["palisade"].get("radius", 26))
-		if absf(p.distance_to(c) - rad) < 3.0 + extra:
+		if _pal_line.is_empty():
+			_pal_line = palisade_line(area["palisade"])
+		if palisade_dist(area["palisade"], p, _pal_line) < 3.0 + extra:
 			return true
 	return false
 

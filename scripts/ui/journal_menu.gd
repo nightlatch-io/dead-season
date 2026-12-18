@@ -124,13 +124,16 @@ func _ready_line(label: String, have: int, need: int) -> String:
 func _town(box: VBoxContainer) -> void:
 	var rc := GameState.reclaimed_count()
 	box.add_child(UIKit.label("Wrenfield reclaimed: %d of %d" % [rc.x, rc.y], 24, UIKit.PAPER, UIKit.heading_font))
+	var how := UIKit.label("What reclaiming does: each district has nests, heaps where the dead gather and more of them rise. Burn every nest in a district and it's reclaimed. Far fewer of the dead roam there, and each dawn it sends supplies to the homestead.", 17, UIKit.MUTED)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(how)
 	for a in GameState.districts():
 		var st := GameState.area_state(a["id"])
 		var nests := 0
 		for it in a.get("interactables", []):
 			if it.get("type") == "nest":
 				nests += 1
-		var status := "[color=#90c070]Reclaimed[/color]" if st["reclaimed"] else ("[color=#e0b060]%d of %d nests burned[/color]" % [st["nests"].size(), nests] if st["visited"] else "[color=#8a8070]Unexplored[/color]")
+		var status := "[color=#90c070]Reclaimed: sends supplies each dawn[/color]" if st["reclaimed"] else ("[color=#e0b060]%d of %d nests burned[/color]" % [st["nests"].size(), nests] if st["visited"] and GameState.nests_active(a["id"]) else ("[color=#a09478]Visited[/color]" if st["visited"] else "[color=#8a8070]Unexplored[/color]"))
 		if not GameState.district_unlocked(a):
 			status = "[color=#6a6058]Unknown[/color]"
 		_row(box, a.get("name", a["id"]), status, a.get("desc", ""))

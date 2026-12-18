@@ -273,6 +273,239 @@ func _focus_audit() -> void:
 	await wait(0.2)
 
 
+## Planning table job pop-out, focus kept across refreshes, the expedition
+## limit, and followers who get a home job leaving.
+func _jobs_checks() -> void:
+	var vp := get_viewport()
+	var keep_jobs := {}
+	for id in GameState.roster.keys():
+		keep_jobs[id] = GameState.roster[id].get("job", "idle")
+		if GameState.roster[id]["alive"]:
+			GameState.roster[id]["job"] = "guard"   # mid-list, so "focused the current one" isn't just "the top"
+	var m: Control = HomesteadMenu.new()
+	game.show_menu(m)
+	await wait(0.5)
+	for t in m.tabs.get_tab_count():
+		if m.tabs.get_tab_title(t) == "Survivors":
+			m.tabs.current_tab = t
+	m._after_tab()
+	await wait(0.3)
+	var jbs := []
+	for c in m.tabs.get_current_tab_control().find_children("*", "Button", true, false):
+		if str(c.get_meta("fkey", "")).begins_with("job:") and not c.is_queued_for_deletion():
+			jbs.append(c)
+	check(jbs.size() >= 2, "planner lists a job button for each survivor at home (%d)" % jbs.size())
+	if jbs.is_empty():
+		game.close_menus_for_test()
+		return
+	var jb: Button = jbs[jbs.size() - 1]
+	var sid: String = str(jb.get_meta("fkey")).trim_prefix("job:")
+	var cur: String = GameState.roster[sid].get("job", "idle")
+	jb.grab_focus()
+	await wait(0.1)
+	_press("ui_accept")
+	await wait(0.4)
+	check(m.jobs_open(), "pressing A on a job button opens the job pop-out")
+	if not m.jobs_open():
+		game.close_menus_for_test()
+		return
+	var fo := vp.gui_get_focus_owner()
+	check(fo != null and m._pop.is_ancestor_of(fo) and str(fo.get_meta("job", "")) == cur,
+		"job pop-out focuses the current job (%s), not the top" % cur)
+	check(_focus_reach(m._pop) == "", "controller reaches every job in the pop-out %s" % _focus_reach(m._pop))
+	for i in 12:
+		_press("ui_down")
+		await get_tree().process_frame
+	fo = vp.gui_get_focus_owner()
+	check(fo != null and m.jobs_open() and m._pop.is_ancestor_of(fo), "d-pad stays inside the job pop-out")
+	# B closes only the pop-out
+	_press("ui_cancel")
+	await wait(0.3)
+	fo = vp.gui_get_focus_owner()
+	check(not m.jobs_open() and m.is_inside_tree() and not m.is_queued_for_deletion(), "B closes the job pop-out but not the planner")
+	check(fo != null and str(fo.get_meta("fkey", "")) == "job:" + sid, "after B, focus is back on that survivor's job button")
+	# choose a job
+	var want := "farm" if cur != "farm" else "rest"
+	if fo == null or not str(fo.get_meta("fkey", "")).begins_with("job:"):
+		fo = jb if is_instance_valid(jb) and not jb.is_queued_for_deletion() else null
+	if fo == null:
+		game.close_menus_for_test()
+		return
+	fo.grab_focus()
+	await wait(0.1)
+	_press("ui_accept")
+	await wait(0.3)
+	var pick: Button = m._pop.find_child("Job_" + want, true, false) if m.jobs_open() else null
+	check(pick != null, "job pop-out has a %s choice" % want)
+	if pick:
+		pick.grab_focus()
+		await wait(0.1)
+		_press("ui_accept")
+		await wait(0.5)
+	fo = vp.gui_get_focus_owner()
+	check(GameState.roster[sid].get("job") == want, "choosing a job in the pop-out assigns it (%s)" % GameState.roster[sid].get("job"))
+	check(not m.jobs_open(), "job pop-out closes after choosing")
+	check(fo != null and not fo.is_queued_for_deletion() and str(fo.get_meta("fkey", "")) == "job:" + sid,
+		"after choosing, focus is on the same survivor's job button, not the top (%s)" % (str(fo.get_meta("fkey", "")) if fo else "none"))
+	# a planner refresh (stash tick) keeps focus where it was
+	GameState.stash_changed.emit()
+	await wait(0.4)
+	fo = vp.gui_get_focus_owner()
+	check(fo != null and not fo.is_queued_for_deletion() and str(fo.get_meta("fkey", "")) == "job:" + sid, "a planner refresh keeps focus on the same button")
+	game.close_menus_for_test()
+	await wait(0.2)
+	# no more than two on the road
+	var free_ids := []
+	for id in GameState.roster.keys():
+		if GameState.roster[id]["alive"] and GameState.survivor_controlled_by(id) == 0:
+			free_ids.append(id)
+	if free_ids.size() >= 3:
+		for id in free_ids:
+			GameState.assign_job(id, "idle")
+		GameState.assign_job(free_ids[0], "expedition")
+		GameState.assign_job(free_ids[1], "expedition")
+		GameState.assign_job(free_ids[2], "expedition")
+		check(GameState.roster[free_ids[2]]["job"] != "expedition" and GameState.expedition_count() == 2, "only two survivors can be set to come along")
+		check(GameState.followers_for(1).size() == 2, "both chosen survivors follow")
+		for id in free_ids:
+			GameState.assign_job(id, "idle")
+	# a follower given a home job stops following and walks off to it
+	if not free_ids.is_empty():
+		var fid: String = free_ids[0]
+		GameState.assign_job(fid, "expedition")
+		var lp: Node3D = game.local_player
+		game._spawn_follower(fid, lp, Vector2(lp.global_position.x + 2, lp.global_position.z + 2), 0)
+		await wait(0.5)
+		var f: Node = game.npcs.get("F_" + fid)
+		check(f != null and f.is_in_group("followers") and not f.leaving, "a survivor on expedition follows you")
+		GameState.assign_job(fid, "farm")
+		await wait(0.6)
+		check(f == null or not is_instance_valid(f) or f.leaving, "a follower given a home job stops following")
+		var gone := false
+		for i in 60:
+			if f == null or not is_instance_valid(f):
+				gone = true
+				print("      (follower reached the garden and went inside after %.1f s)" % (i * 0.5 + 0.6))
+				break
+			await wait(0.5)
+		check(gone and not game.npcs.has("F_" + fid), "the follower walks off to the job and leaves the area")
+		check(not (fid in GameState.followers_for(1)), "a survivor with a home job is not a follower after an area change")
+	for id in keep_jobs:
+		if GameState.roster.has(id):
+			GameState.roster[id]["job"] = keep_jobs[id]
+	GameState.roster_changed.emit()
+
+
+## Sharing with other survivors: Backpack > "Give to..." and a survivor's gear.
+func _gear_checks() -> void:
+	var p: Node = game.local_player
+	var gear = load("res://scripts/ui/survivor_gear.gd")
+	var people: Array = gear.nearby(game, p)
+	check(not people.is_empty(), "gear: at the homestead the other survivors can be given things (%d)" % people.size())
+	if people.is_empty():
+		return
+	var sid: String = people[0]
+	var r: Dictionary = GameState.roster[sid]
+	var pack: Dictionary = p.state()["pack"]
+	pack["bandage"] = 3
+	pack["bottled_water"] = 2
+	pack["canned_beans"] = 2
+	pack["pistol_ammo"] = 12
+	r["hp"] = 30.0
+	r["thirst"] = 20.0
+	r["hunger"] = 20.0
+	var m: Control = InventoryMenu.new()
+	game.show_menu(m)
+	await wait(0.5)
+	var gb: Button = null
+	for row in m.pack_box.get_children():
+		for c in row.get_children():
+			if c is Button and c.get_meta("give", "") == "bandage":
+				gb = c
+	check(gb != null, "gear: backpack items have a Give to... button")
+	if gb == null:
+		game.close_menus_for_test()
+		return
+	gb.grab_focus()
+	await wait(0.1)
+	gb.pressed.emit()
+	await wait(0.4)
+	check(m._pop != null, "gear: Give to... opens the pop-out")
+	if m._pop:
+		var res := _focus_reach(m._pop)
+		check(res == "", "controller reaches every button: give pop-out %s" % res)
+		_press("ui_cancel")
+		await wait(0.3)
+		check(m._pop == null and is_instance_valid(m) and m.is_inside_tree(), "gear: B closes just the give pop-out, not the backpack")
+		check(get_viewport().gui_get_focus_owner() == gb, "gear: after closing it the controller is back on the Give button (%s)" % get_viewport().gui_get_focus_owner())
+	# consumables are used on them at once, exactly one leaves your pack
+	for t in [["bandage", "hp", 25.0], ["bottled_water", "thirst", 35.0], ["canned_beans", "hunger", 30.0]]:
+		var it: String = t[0]
+		var key: String = t[1]
+		var before := float(r[key])
+		var had := int(pack.get(it, 0))
+		var n: int = gear.give(p, sid, it, 1)
+		var got := float(GameState.roster[sid][key]) - before
+		check(n == 1 and int(p.state()["pack"].get(it, 0)) == had - 1 and is_equal_approx(got, float(t[2])),
+			"gear: giving %s to a hurt survivor uses it on them (%s %+d) and takes exactly one from your pack (%d -> %d)" % [it, key, int(got), had, int(p.state()["pack"].get(it, 0))])
+	# a weapon: they pick it up and fight with it if it's better
+	r["weapons"] = ["kitchen_knife"]
+	r["mags"] = {"kitchen_knife": 0}
+	r["equipped"] = 0
+	r.erase("gear_set")
+	var best := ""
+	for w in ["machete", "wood_axe", "revolver", "hunting_rifle", "baseball_bat"]:
+		if best == "" or GameState.weapon_score(sid, w) > GameState.weapon_score(sid, best):
+			best = w
+	pack[best] = 1
+	gear.give(p, sid, best, 1)
+	check(r["weapons"].has(best) and GameState.held_weapon(sid) == best and not p.state()["pack"].has(best),
+		"gear: giving a better weapon (%s) equips it on them (holds %s)" % [best, GameState.held_weapon(sid)])
+	game._spawn_follower(sid, p, Vector2(p.global_position.x + 3, p.global_position.z), 0)
+	var f: Node = game.npcs.get("F_" + sid)
+	await wait(0.2)
+	check(f != null and f.weapon().get("id", "") == best and f._shown_weapon == best, "gear: their follower fights with the weapon you gave (%s)" % (f.weapon().get("id", "") if f else "none"))
+	if f:
+		game.npcs.erase(f.name)
+		f.queue_free()
+	# ammo: choose how many, it goes into their pack
+	m._open_give("pistol_ammo", false, gb)
+	await wait(0.4)
+	check(m._pop != null and m._pop._slider != null, "gear: giving ammo asks how many")
+	if m._pop:
+		var res2 := _focus_reach(m._pop)
+		check(res2 == "", "controller reaches every button: give pop-out with amount %s" % res2)
+		m._pop._slider.value = 5
+		m._pop._give_to(sid)
+		await wait(0.3)
+	check(int(p.state()["pack"].get("pistol_ammo", 0)) == 7 and int(r["pack"].get("pistol_ammo", 0)) == 5,
+		"gear: 5 rounds moved to their pack (you %d, them %d)" % [int(p.state()["pack"].get("pistol_ammo", 0)), int(r["pack"].get("pistol_ammo", 0))])
+	# their gear: see it, take things back, pick their weapon
+	m.tabs.current_tab = 3
+	m._after_tab()
+	await wait(0.3)
+	m._open_gear(sid)
+	await wait(0.4)
+	check(m._pop != null, "gear: the Survivors tab opens a survivor's gear")
+	if m._pop:
+		var res3 := _focus_reach(m._pop)
+		check(res3 == "", "controller reaches every button: gear view %s" % res3)
+		m._pop._take("pistol_ammo", 5, false)
+		await wait(0.2)
+		check(int(p.state()["pack"].get("pistol_ammo", 0)) == 12 and not r["pack"].has("pistol_ammo"), "gear: taking their ammo back puts it in your pack")
+		m._pop._equip("kitchen_knife")
+		await wait(0.2)
+		check(GameState.held_weapon(sid) == "kitchen_knife", "gear: picking a weapon in their gear makes them fight with it")
+		var res4 := _focus_reach(m._pop)
+		check(res4 == "", "controller reaches every button: gear view after changes %s" % res4)
+		_press("ui_cancel")
+		await wait(0.3)
+		var fo := get_viewport().gui_get_focus_owner()
+		check(m._pop == null and m.is_inside_tree() and fo != null and m.is_ancestor_of(fo), "gear: B closes the gear view and the controller is back in the backpack (%s)" % fo)
+	game.close_menus_for_test()
+	await wait(0.3)
+
+
 ## "" if every focusable control under root can be reached from the focused
 ## one with up/down/left/right, else what can't be (or where focus escapes to).
 func _focus_reach(root: Control) -> String:
@@ -321,6 +554,213 @@ func _focus_reach(root: Control) -> String:
 	if missing.is_empty() and escapes.is_empty():
 		return ""
 	return "(unreachable %d: %s; escapes: %s)" % [missing.size(), ", ".join(missing.slice(0, 6)), ", ".join(escapes.slice(0, 3))]
+
+
+## Nests stay out of the way until the story introduces them, then wake up
+## right where you are; the quest chain runs in order.
+## The homestead wall: solid where it stands, clear of every building, a way
+## in through the gate, the repair prompt at the wall, and tree canopies that
+## clear when they hide the player.
+func _wall_checks() -> void:
+	var p: CharacterBody3D = game.local_player
+	var home := p.global_position
+	var saved_b: Dictionary = GameState.buildings.duplicate(true)
+	var saved_hp := GameState.wall_hp
+	var saved_hint: bool = GameState.flags.get("wall_repair_hint", false)
+	var wood0 := GameState.stash_count("wood")
+	# every building at its top level, the wall up and whole
+	for id in GameState.buildings.keys():
+		var top: int = maxi(0, (GameState.building_def(id).get("levels", []) as Array).size() - 1)
+		GameState.buildings[id] = {"level": top, "target": top}
+	GameState.wall_hp = GameState.max_wall_hp()
+	GameState.buildings_changed.emit()
+	await wait(0.5)
+	while game.builder.nav.is_baking():
+		await wait(0.1)
+	await get_tree().physics_frame
+	var b = game.builder
+	var body: StaticBody3D = b.palisade_body
+	check(body != null and is_instance_valid(body) and body.get_parent() == b.nav, "wall: built wall has colliders under the navmesh")
+	var segs: Array = []
+	for cs in (body.get_children() if body else []):
+		if cs is CollisionShape3D and (cs as CollisionShape3D).shape is BoxShape3D:
+			segs.append(cs)
+	check(segs.size() >= 10, "wall: %d wall pieces" % segs.size())
+	# each piece stops the player, from both sides
+	var space := p.get_world_3d().direct_space_state
+	var leaks: Array = []
+	var overlaps: Array = []
+	for cs in segs:
+		var g: Transform3D = (cs as CollisionShape3D).global_transform
+		var nrm := g.basis.z.normalized()
+		nrm.y = 0
+		var ctr := Vector3(g.origin.x, home.y + 0.05, g.origin.z)
+		for sgn in [1.0, -1.0]:
+			var kc := KinematicCollision3D.new()
+			var from: Vector3 = ctr + nrm * float(sgn) * 1.2
+			if not p.test_move(Transform3D(p.global_basis, from), -nrm * sgn * 2.4, kc) or kc.get_collider() != body:
+				leaks.append("%.1f,%.1f" % [ctr.x, ctr.z])
+		# nothing else (barn, buildings, props) inside the wall
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sh: BoxShape3D = (cs as CollisionShape3D).shape.duplicate()
+		sh.size.y -= 0.4
+		q.shape = sh
+		q.transform = g.translated(Vector3(0, 0.2, 0))
+		q.collision_mask = 1
+		q.exclude = [body.get_rid()]
+		for hit in space.intersect_shape(q, 8):
+			var o: Node = hit["collider"]
+			if o.is_in_group("palisade") or o.get_parent().name.begins_with("Door"):
+				continue
+			overlaps.append("%s at %.1f,%.1f" % [o.get_parent().name, g.origin.x, g.origin.z])
+	check(leaks.is_empty(), "wall: every piece blocks the player both ways (leaks: %s)" % str(leaks))
+	check(overlaps.is_empty(), "wall: no piece runs through a building or prop (%s)" % str(overlaps))
+	# the ends that meet the barn leave no gap to slip through
+	var cfg: Dictionary = b.area["palisade"]
+	var line: PackedVector2Array = AreaBuilder.palisade_line(cfg)
+	var c2 := AreaBuilder._v2(cfg.get("center", [0, 0]))
+	if line[0].distance_to(line[line.size() - 1]) > 0.01:
+		for e in [[line[0], line[1]], [line[line.size() - 1], line[line.size() - 2]]]:
+			var dir: Vector2 = (e[1] - e[0]).normalized()
+			var tip: Vector2 = e[0] - dir * 0.15
+			var out := Vector2(dir.y, -dir.x)
+			if (tip - c2).dot(out) < 0.0:
+				out = -out
+			var from := Vector3(tip.x + out.x * 1.0, home.y + 0.05, tip.y + out.y * 1.0)
+			check(p.test_move(Transform3D(p.global_basis, from), Vector3(-out.x, 0, -out.y) * 2.0), "wall: no gap where the wall meets the barn (%.1f, %.1f)" % [tip.x, tip.y])
+	# the way in is the gate: a path from the road and one from behind the barn
+	var m: RID = b.nav.get_navigation_map()
+	var gate := AreaBuilder.palisade_gate(cfg)
+	var gate3 := Vector3(gate.x, 0, gate.y)
+	for pair in [[Vector3(0, 0, 42), Vector3(0, 0, 8)], [Vector3(-44, 0, 12), Vector3(-18, 0, 12)]]:
+		var path := NavigationServer3D.map_get_path(m, pair[0], pair[1], true)
+		var end: Vector3 = path[path.size() - 1] if path.size() > 0 else Vector3.INF
+		var via := INF
+		for pt in path:
+			via = minf(via, Vector2(pt.x - gate3.x, pt.z - gate3.z).length())
+		check(end.distance_to(pair[1]) < 1.5 and via < float(cfg.get("gate_width", 7)) / 2.0 + 0.5,
+			"wall: path from %s to %s goes in by the gate (ends %.1f m off, passes %.1f m from gate)" % [pair[0], pair[1], end.distance_to(pair[1]), via])
+	# zombies at the wall still count as at the wall
+	var on_wall := Vector3(line[2].x, 0, line[2].y).lerp(Vector3(line[3].x, 0, line[3].y), 0.5)
+	check(game.near_palisade(on_wall + Vector3(0.8, 0, 0), 3.0) and not game.near_palisade(Vector3(0, 0, 2), 3.0), "wall: raiders know when they're at the wall")
+	# repairing: no prompt while whole; damaged, the prompt shows at the wall
+	var shown := func() -> int:
+		var k := 0
+		for it in b.wall_repairs:
+			if is_instance_valid(it) and it.is_visible_in_tree():
+				k += 1
+		return k
+	check(b.wall_repairs.size() > 10 and shown.call() == 0, "wall: no repair prompt while the wall is whole")
+	GameState.flags.erase("wall_repair_hint")
+	GameState.damage_walls(GameState.max_wall_hp() * 0.5)
+	await wait(0.2)
+	check(GameState.flags.get("wall_repair_hint", false), "wall: first damage tells the player how to repair")
+	check(shown.call() == b.wall_repairs.size(), "wall: damaged wall shows repair prompts (%d of %d)" % [shown.call(), b.wall_repairs.size()])
+	var spot: Interactable = b.wall_repairs[3]
+	p.global_position = spot.global_position + Vector3(0, home.y, 0)
+	await wait(0.3)
+	var tgt: Interactable = p.interact_target
+	check(tgt != null and tgt.kind == "wall_repair" and tgt.prompt().begins_with("Repair wall"),
+		"wall: walking up to the wall offers '%s'" % (tgt.prompt() if tgt else "nothing"))
+	GameState.add_to_stash("wood", 30)
+	var w0 := GameState.stash_count("wood")
+	var hp0 := GameState.wall_hp
+	var need := int(ceil((GameState.max_wall_hp() - hp0) / 60.0))
+	if tgt:
+		game.on_interact(tgt, p)
+	await wait(0.2)
+	check(GameState.wall_hp >= GameState.max_wall_hp() - 1.0 and GameState.stash_count("wood") == w0 - mini(need, w0),
+		"wall: repair at the wall uses %d wood (hp %d -> %d, wood %d -> %d)" % [need, int(hp0), int(GameState.wall_hp), w0, GameState.stash_count("wood")])
+	check(shown.call() == 0, "wall: prompts go away once repaired")
+	# breached: some stretches fall and stop blocking, the rest still stands
+	GameState.wall_hp = 0.0
+	GameState.buildings_changed.emit()
+	await wait(0.3)
+	while b.nav.is_baking():
+		await wait(0.1)
+	await get_tree().physics_frame
+	body = b.palisade_body
+	var cum := AreaBuilder._line_cum(line)
+	var gap_ok: bool = b.wall_gaps.size() > 1
+	for gp in b.wall_gaps.slice(1):
+		var at: Array = AreaBuilder._line_at(line, cum, (float(gp[0]) + float(gp[1])) / 2.0)
+		var d2: Vector2 = at[1]
+		var nrm := Vector3(d2.y, 0, -d2.x)
+		var ctr := Vector3(at[0].x, home.y + 0.05, at[0].y)
+		var kc := KinematicCollision3D.new()
+		if p.test_move(Transform3D(p.global_basis, ctr + nrm * 1.2), -nrm * 2.4, kc) and kc.get_collider() == body:
+			gap_ok = false
+	check(gap_ok and body.get_child_count() > segs.size() / 2.0, "wall: a breach opens real gaps (%d) and the rest still stands" % (b.wall_gaps.size() - 1))
+	# restore
+	GameState.buildings = saved_b
+	GameState.wall_hp = saved_hp
+	GameState.flags["wall_repair_hint"] = saved_hint
+	GameState.remove_from_stash("wood", maxi(0, GameState.stash_count("wood") - wood0))
+	GameState.buildings_changed.emit()
+	await wait(0.3)
+	# tall trees: a canopy between the camera and the player clears; one off
+	# to the side stays
+	var best: Node3D = null
+	var best_h := 0.0
+	for tr in get_tree().get_nodes_in_group("tree"):
+		var t3: Node3D = tr
+		if not t3.is_inside_tree() or t3.global_position.length() > 48.0:
+			continue
+		var h := 0.0
+		for mi in t3.find_children("*", "MeshInstance3D", true, false):
+			h = maxf(h, ((mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()).end.y)
+		if h > best_h:
+			best_h = h
+			best = t3
+	check(best != null and best_h > 5.0, "trees: found a tall tree (%.1f m)" % best_h)
+	if best:
+		var unit := -1
+		for i in game._occ_units.size():
+			if game._occ_units[i]["node"] == best:
+				unit = i
+		var back: Vector3 = game.camera.global_transform.basis.z
+		back.y = 0
+		back = back.normalized()
+		var right: Vector3 = game.camera.global_transform.basis.x
+		right.y = 0
+		right = right.normalized()
+		p.global_position = best.global_position - back * 1.2 + Vector3(0, home.y, 0)
+		await wait(2.0)
+		var alpha := 0.0
+		for pt in (game._occ_units[unit]["parts"] if unit >= 0 else []):
+			alpha = maxf(alpha, (pt[0] as MeshInstance3D).transparency)
+		check(unit >= 0 and game._occ_faded.has(unit) and alpha > 0.8, "trees: the canopy over the player fades clear (%.2f)" % alpha)
+		p.global_position = best.global_position + right * 9.0 + Vector3(0, home.y, 0)
+		await wait(2.0)
+		check(unit >= 0 and not game._occ_faded.has(unit), "trees: a tree beside the player stays solid")
+	p.global_position = home
+
+
+func _nest_checks() -> void:
+	var fw: Dictionary = Content.get_entry("quests", "first_walls")
+	check(Content.get_entry("quests", "take_back_wrenfield").get("auto_start", false) == false and Content.get_entry("quests", "find_mechanic").get("auto_start", false) == false,
+		"quests: only the wall task starts a new game")
+	check("find_mechanic" in fw.get("rewards", {}).get("start", []), "quests: building the wall leads to the Route 9 rescue")
+	var saved := GameState.quests.duplicate(true)
+	var saved_area := GameState.area_state("outskirts").duplicate(true)
+	GameState.areas["outskirts"]["reclaimed"] = false
+	GameState.areas["outskirts"]["nests"] = []
+	for qid in ["reclaim_outskirts", "take_back_wrenfield"]:
+		GameState.quests.erase(qid)
+	game.load_area("outskirts", Vector2.INF)
+	await wait(0.8)
+	check(not GameState.nests_active("outskirts") and game.builder.nests.is_empty() and get_tree().get_nodes_in_group("nests").is_empty(),
+		"nests: none on Route 9 before the story brings them up (%d)" % get_tree().get_nodes_in_group("nests").size())
+	GameState.start_quest("reclaim_outskirts", true)
+	await wait(0.3)
+	var awake := get_tree().get_nodes_in_group("nests")
+	check(not game.builder.nests.is_empty() and not awake.is_empty() and (awake[0] as Node3D).is_visible_in_tree(),
+		"nests: the Route 9 nest appears as soon as the task to burn it begins (%d)" % awake.size())
+	check(str(Content.get_entry("quests", "reclaim_outskirts").get("desc", "")).contains("reclaimed"), "quests: the burn-the-nest task says what reclaiming does")
+	GameState.quests = saved
+	GameState.areas["outskirts"] = saved_area
+	game.load_area("homestead", Vector2.INF)
+	await wait(0.5)
 
 
 func _press(action: String) -> void:
@@ -610,6 +1050,9 @@ func run() -> void:
 	await _collision_and_fade()
 	await _stash_take()
 	await _focus_audit()
+	await _wall_checks()
+	await _gear_checks()
+	await _jobs_checks()
 	# quick use takes the item you picked, not just what you need most
 	var qp: Node = game.local_player
 	var pk: Dictionary = qp.state()["pack"]
@@ -738,6 +1181,7 @@ func run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + "/items.json"))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
 	Content.load_all()
+	await _nest_checks()
 	# --- every area builds
 	for aid in Content.db["areas"].keys():
 		game.load_area(aid, Vector2.INF)

@@ -66,12 +66,10 @@ func _draw() -> void:
 			if _inside_any(pts, c, r):
 				draw_colored_polygon(_clip_poly(pts, c, r), BUILDING if f[3] != "car" and f[3] != "bus" else BUILDING.darkened(0.35))
 		if b.area.has("palisade") and GameState.max_wall_hp() > 0:
-			var pc: Vector2 = AreaBuilder._v2(b.area["palisade"].get("center", [0, 0]))
-			var pr := float(b.area["palisade"].get("radius", 26))
+			var line := AreaBuilder.palisade_line(b.area["palisade"])
 			var prev := Vector2.ZERO
-			for i in 49:
-				var a := TAU * i / 48.0
-				var p := _to_map(Vector3(pc.x + cos(a) * pr, 0, pc.y + sin(a) * pr), me, rot, r)
+			for i in line.size():
+				var p := _to_map(Vector3(line[i].x, 0, line[i].y), me, rot, r)
 				if i > 0:
 					_clip_line(prev, p, WALL, 3.0, c, r)
 				prev = p
