@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.16",
+  "build": 21,
+  "notes": [
+   "Fixed: after Quit to Title from the pause menu, the controller couldn't select anything on the title screen"
+  ]
+ },
+ {
   "version": "0.3.15",
   "build": 20,
   "notes": [
