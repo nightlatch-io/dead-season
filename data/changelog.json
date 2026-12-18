@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.3.15",
+  "build": 20,
+  "notes": [
+   "Homestead is a safe zone: only announced hordes threaten the wall, the dead can't hit through it, the gate shuts at night",
+   "Repair damaged wall sections where they are, with wood you carry",
+   "Buildings unlock as you progress; craft bigger backpacks at the workshop",
+   "Rescued survivors join your party; hold to burn nests",
+   "Clock keeps running in menus; graphics settings wait for Apply; brass scroll bars; better controller navigation",
+   "Eat, drink or use items straight from containers",
+   "Building icons on the minimap and names on the map; damaged wall shown in red",
+   "Trees don't vanish while you chop; barn keeps its walls when the roof fades",
+   "Removed the grain pattern; new faster Balanced graphics default; new ground textures and props"
+  ]
+ },
+ {
   "version": "0.3.14",
   "build": 19,
   "notes": [
