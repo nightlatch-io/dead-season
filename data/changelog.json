@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.3.14",
+  "build": 19,
+  "notes": [
+   "Give food, water, medicine, ammo and weapons to other survivors, and manage their gear from the Survivors tab in your backpack",
+   "Planning table: pick a job from a pop-out list, and the cursor stays where you were",
+   "Survivors stop following you once you give them a job at home",
+   "The wall is solid everywhere, uses the barn as part of the perimeter, and can be repaired right at the wall",
+   "Tall tree tops fade when they cover you",
+   "Quests come in order, and nests only appear once the story explains them"
+  ]
+ },
+ {
   "version": "0.3.13",
   "build": 18,
   "notes": [
