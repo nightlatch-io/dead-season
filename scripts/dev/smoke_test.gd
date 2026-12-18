@@ -2043,11 +2043,22 @@ func run() -> void:
 	check(zs.size() > 0, "raid zombies spawned (%d)" % zs.size())
 	# zombies move
 	if zs.size() > 0:
-		var z: Node3D = zs[0]
-		var p0 := z.global_position
+		# horde zombies that spawn right at their spot on the wall stand and
+		# batter it, so look at the whole horde, not just the first one
+		var p0s := {}
+		for z in zs:
+			p0s[z] = (z as Node3D).global_position
 		await wait(2.0)
-		if is_instance_valid(z):
-			check(z.global_position.distance_to(p0) > 0.3, "zombie moves toward the homestead")
+		var moved := 0
+		var near_wall := 0
+		for z in p0s.keys():
+			if not is_instance_valid(z):
+				continue
+			if (z as Node3D).global_position.distance_to(p0s[z]) > 0.3:
+				moved += 1
+			elif game.has_method("raid_spot_for"):
+				near_wall += 1
+		check(moved > 0, "raid zombies move toward the homestead (%d moving, %d at the wall)" % [moved, near_wall])
 		# kill one through the combat path
 		var kills := int(GameState.stats["kills"])
 		var zz = get_tree().get_nodes_in_group("zombies")[0]
