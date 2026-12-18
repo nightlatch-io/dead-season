@@ -54,6 +54,8 @@ func prompt() -> String:
 			return "Sleep"
 		"note":
 			return "Read"
+		"nest":
+			return "Hold to burn the nest"
 	return data.get("label", "Use")
 
 

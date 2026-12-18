@@ -102,7 +102,7 @@ func _ground_cover(size: Vector2, palette: String) -> void:
 		tries += 1
 		# clumps: most pieces land near the one before
 		var p := Vector2(r.randf_range(-size.x / 2, size.x / 2), r.randf_range(-size.y / 2, size.y / 2))
-		if _blocked(p, 0.0, true):
+		if _blocked(p, 0.0, true) or worn(p) > 0.3:
 			continue
 		var roll := r.randi() % total
 		var pick: String = table[0][0]
@@ -143,6 +143,9 @@ func _ground(size: Vector2, palette: String) -> void:
 	g.mesh = pm
 	g.material_override = Mats.ground(palette)
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_build_wear(size)
+	if _wear_img != null:
+		Mats.set_wear(g.material_override, ImageTexture.create_from_image(_wear_img), _wear_rect)
 	root.add_child(g)
 	var b := StaticBody3D.new()
 	b.collision_layer = 1
@@ -153,6 +156,121 @@ func _ground(size: Vector2, palette: String) -> void:
 	c.position.y = -0.5
 	b.add_child(c)
 	nav.add_child(b)
+
+
+## Trodden earth: a small mask over the area (white = worn bare) that the
+## ground shader turns into dirt paths and scuffed yards. Worn around the
+## farm's buildings and work spots, with desire paths joining them (a minimum
+## spanning tree, so it reads as paths people walked, not a star).
+var _wear_img: Image
+var _wear_rect := Rect2()
+const WEAR_RES := 256
+
+
+func _build_wear(size: Vector2) -> void:
+	_wear_img = null
+	if not (area.has("plots") or area.has("palisade") or str(area.get("ground", "")) == "farmland"):
+		return
+	_wear_rect = Rect2(-size / 2.0 - Vector2(6, 6), size + Vector2(12, 12))
+	_wear_img = Image.create(WEAR_RES, WEAR_RES, false, Image.FORMAT_L8)
+	_wear_img.fill(Color(0, 0, 0))
+	var hubs: Array[Vector2] = []
+	var spawn := _v2(area.get("player_spawn", [0, 0]))
+	hubs.append(spawn)
+	for pl in area.get("plots", []):
+		var c := _v2(pl["pos"])
+		_wear_disc(c, 3.5, 6.5, 0.45)
+		hubs.append(c)
+	for it in area.get("interactables", []):
+		var c := _v2(it.get("pos", [0, 0]))
+		_wear_disc(c, 1.2, 2.6, 0.85)
+		if c.distance_to(spawn) < 32.0:
+			hubs.append(c)
+	for p in area.get("props", []):
+		var t: String = p.get("type", "")
+		if not p.has("pos"):
+			continue
+		var c := _v2(p["pos"])
+		match t:
+			"barn":
+				_wear_disc(c, 6.0, 10.0, 0.6)
+				hubs.append(c)
+			"farm":
+				var rad := float(p.get("radius", 1.0))
+				_wear_disc(c, rad + 0.8, rad + 3.2, 0.7)
+				if c.distance_to(spawn) < 40.0:
+					hubs.append(c)
+			"fire_barrel", "lamp", "hay", "scarecrow":
+				_wear_disc(c, 0.8, 2.2, 0.6)
+	if area.has("palisade"):
+		var gate := _v2(area["palisade"].get("gate", [0, 30]))
+		hubs.append(gate)
+	# Prim's minimum spanning tree over the hubs
+	var in_tree: Array[bool] = []
+	in_tree.resize(hubs.size())
+	in_tree.fill(false)
+	if hubs.is_empty():
+		return
+	in_tree[0] = true
+	for _n in hubs.size() - 1:
+		var best := INF
+		var bi := -1
+		var bj := -1
+		for i in hubs.size():
+			if not in_tree[i]:
+				continue
+			for j in hubs.size():
+				if in_tree[j]:
+					continue
+				var d := hubs[i].distance_to(hubs[j])
+				if d < best:
+					best = d
+					bi = i
+					bj = j
+		if bj < 0:
+			break
+		in_tree[bj] = true
+		_wear_line(hubs[bi], hubs[bj], 0.5, 1.4, 0.8)
+
+
+func _wear_px(p: Vector2) -> Vector2:
+	return (p - _wear_rect.position) / _wear_rect.size * float(WEAR_RES)
+
+
+## Soft disc: full strength inside r0 metres, fading out by r1.
+func _wear_disc(c: Vector2, r0: float, r1: float, k: float) -> void:
+	_wear_shape(c - Vector2(r1, r1), c + Vector2(r1, r1), func(w: Vector2) -> float:
+		return k * (1.0 - smoothstep(r0, r1, w.distance_to(c))))
+
+
+## Soft path from a to b: full strength within w0 metres, gone by w1.
+func _wear_line(a: Vector2, b: Vector2, w0: float, w1: float, k: float) -> void:
+	_wear_shape(Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(w1, w1), Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(w1, w1),
+		func(w: Vector2) -> float:
+			return k * (1.0 - smoothstep(w0, w1, Geometry2D.get_closest_point_to_segment(w, a, b).distance_to(w))))
+
+
+func _wear_shape(lo: Vector2, hi: Vector2, f: Callable) -> void:
+	var p0 := _wear_px(lo).floor()
+	var p1 := _wear_px(hi).ceil()
+	var m2px := float(WEAR_RES) / _wear_rect.size.x
+	for y in range(maxi(0, int(p0.y)), mini(WEAR_RES, int(p1.y) + 1)):
+		for x in range(maxi(0, int(p0.x)), mini(WEAR_RES, int(p1.x) + 1)):
+			var w := _wear_rect.position + Vector2(x + 0.5, y + 0.5) / m2px
+			var v: float = f.call(w)
+			if v > 0.0:
+				var old := _wear_img.get_pixel(x, y).r
+				_wear_img.set_pixel(x, y, Color(maxf(old, v), 0, 0))
+
+
+## How worn the ground is at p (0 grass .. 1 bare path).
+func worn(p: Vector2) -> float:
+	if _wear_img == null:
+		return 0.0
+	var px := _wear_px(p)
+	if px.x < 0 or px.y < 0 or px.x >= WEAR_RES or px.y >= WEAR_RES:
+		return 0.0
+	return _wear_img.get_pixel(int(px.x), int(px.y)).r
 
 
 func _bounds(size: Vector2) -> void:
@@ -524,22 +642,37 @@ static func _line_project(line: PackedVector2Array, cum: PackedFloat32Array, p: 
 var palisade_body: StaticBody3D      # the wall's colliders (under Nav: paths go round it, through the gate)
 var wall_repairs: Array = []         # "Repair wall" spots along the inside of the wall
 var wall_gaps: Array = []            # [from, to] distances along the line with no wall (gate, breaches)
+var gate_cuts: Array = []            # NavigationObstacle3D: where the open gate leaves stand, cut out of the paths
+var gate_switch: Interactable        # "Open / Close the gate"
 const WALL_THICK := 0.7
 const WALL_H := 4.0
+const GATE_OPEN_DEG := 80.0
+
+
+## [look, colliders]: the wall as built shows section damage in steps
+## (look) and leaves gaps where sections are broken through (colliders).
+static func wall_keys() -> Array:
+	var lvl := GameState.building_level("palisade")
+	return ["%d/%s" % [lvl, GameState.wall_visual_key()], "%d/%s" % [lvl, GameState.wall_breach_key()]]
 
 
 func build_palisade() -> void:
-	for old in [palisade, palisade_body]:
-		if old and is_instance_valid(old):
+	for old in [palisade, palisade_body] + gate_cuts:
+		if is_instance_valid(old):
 			# out of the tree now, so a navmesh rebake this frame doesn't see it
 			old.get_parent().remove_child(old)
 			old.queue_free()
 	palisade_body = null
+	gate_cuts.clear()
+	gate_switch = null
 	wall_repairs.clear()
 	wall_gaps.clear()
 	palisade = Node3D.new()
 	palisade.name = "Palisade"
 	root.add_child(palisade)
+	var keys := wall_keys()
+	palisade.set_meta("vkey", keys[0])
+	palisade.set_meta("bkey", keys[1])
 	var cfg: Dictionary = area["palisade"]
 	var lvl := GameState.building_level("palisade")
 	if lvl <= 0:
@@ -551,23 +684,17 @@ func build_palisade() -> void:
 	var c2 := _v2(cfg.get("center", [0, 0]))
 	var gate_w := float(cfg.get("gate_width", 7))
 	var gate_s := _line_project(line, cum, palisade_gate(cfg))
-	var breached := GameState.wall_hp <= 0.0
 	var r := Props.rng_for(77)
 	wall_gaps.append([gate_s - gate_w / 2.0, gate_s + gate_w / 2.0])
-	if breached:
-		# a few stretches pushed flat; the rest still stands
-		var want := 4
-		var tries := 0
-		while wall_gaps.size() < want + 1 and tries < 200:
-			tries += 1
-			var s := r.randf_range(4.0, total - 4.0)
-			var ok := true
-			for g in wall_gaps:
-				if s > float(g[0]) - 6.0 and s < float(g[1]) + 6.0:
-					ok = false
-			if ok:
-				var w := r.randf_range(3.5, 4.5)
-				wall_gaps.append([s - w / 2.0, s + w / 2.0])
+	# each section broken through by a horde leaves a gap in its middle; the
+	# rest still stands
+	var secs: Array = GameState.wall_sections() if area.get("kind") == "homestead" else []
+	for i in secs.size():
+		if GameState.wall_section_broken(i):
+			var a: float = secs[i][0]
+			var b: float = secs[i][1]
+			var w := minf(4.0, (b - a) - 1.0)
+			wall_gaps.append([(a + b) / 2.0 - w / 2.0, (a + b) / 2.0 + w / 2.0])
 	# posts
 	var post := CylinderMesh.new()
 	post.top_radius = 0.24
@@ -599,9 +726,17 @@ func build_palisade() -> void:
 			continue   # torn out
 		if fallen:
 			basis = Basis(Vector3(d2.x, 0, d2.y), deg_to_rad(r.randf_range(50, 85) * (1 if r.randf() < 0.5 else -1))) * basis
-		xs.append(Transform3D(basis.scaled(Vector3(1, h / post.height, 1)), p + Vector3(0, h / 2 if not fallen else 0.5, 0)))
+		elif not secs.is_empty():
+			# a damaged section: posts lean, split and sag, more the worse it is
+			var f := GameState.wall_section_frac(GameState.wall_section_at(p2))
+			var roll := float(hash(i * 7919 + 13) % 1000) / 1000.0
+			if f > 0.02 and roll < 0.25 + f * 0.6:
+				var lean := deg_to_rad((6.0 + 22.0 * f) * (0.5 + roll))
+				basis = Basis(Vector3(d2.x, 0, d2.y), lean * (1.0 if hash(i) % 2 == 0 else -1.0)) * basis
+				h *= 1.0 - 0.35 * f * roll
+		xs.append(Transform3D(basis.scaled(Vector3(1, h / post.height, 1)), p + (basis * Vector3(0, h / 2, 0) if not fallen else Vector3(0, 0.5, 0))))
 		if not fallen:
-			tips.append(Transform3D(basis, p + Vector3(0, h + 0.3, 0)))
+			tips.append(Transform3D(basis, p + basis * Vector3(0, h + 0.3, 0)))
 	_multimesh(palisade, post, xs, Mats.wood(Color(0.34, 0.25, 0.16)))
 	_multimesh(palisade, tip, tips, Mats.wood(Color(0.42, 0.32, 0.2)))
 	# colliders: straight runs of at most 6 m along each stretch that stands
@@ -672,6 +807,25 @@ func build_palisade() -> void:
 		Props.box(door, Vector3(gate_w / 2 - 0.1, 0.25, 0.3), Vector3(-side * (gate_w / 4), 0.8, 0.05), Mats.metal(Color(0.2, 0.18, 0.16)))
 		# each door leaf is solid too, so an open door can't be walked through
 		Props.col_box(Props.body(door), Vector3(gate_w / 2 - 0.3, 3.2, 0.25), Vector3(-side * (gate_w / 4 + 0.1), 1.6, 0))
+		# the open leaf is cut out of the paths, so the dead walk round it
+		# through the gateway instead of snagging on its back
+		var open_xf := Transform3D(Basis(Vector3.UP, atan2(-gd.y, gd.x)), Vector3(g2.x, 0, g2.y)) \
+			* Transform3D(Basis(Vector3.UP, deg_to_rad(GATE_OPEN_DEG * side)), Vector3(side * gate_w / 2, 0, 0))
+		var cx: float = -side * (gate_w / 4 + 0.1)
+		var hl := (gate_w / 2 - 0.3) / 2.0 + 0.5
+		var ht := 0.125 + 0.6
+		var ob := NavigationObstacle3D.new()
+		ob.name = "GateLeafCut%d" % side
+		ob.avoidance_enabled = false
+		ob.affect_navigation_mesh = true
+		ob.carve_navigation_mesh = true
+		ob.height = 3.2
+		var vs := PackedVector3Array()
+		for c in [Vector3(cx - hl, 0, -ht), Vector3(cx + hl, 0, -ht), Vector3(cx + hl, 0, ht), Vector3(cx - hl, 0, ht)]:
+			vs.append(open_xf * c)
+		ob.vertices = vs
+		nav.add_child(ob)
+		gate_cuts.append(ob)
 	var gc := CollisionShape3D.new()
 	var gs := BoxShape3D.new()
 	gs.size = Vector3(gate_w, 3.2, 0.5)
@@ -708,20 +862,32 @@ func build_palisade() -> void:
 		if (c2 - p2).dot(inward) < 0.0:
 			inward = -inward
 		var it := Interactable.new()
-		it.setup({"type": "wall_repair", "id": "wall_repair_%d" % i, "label": "Repair wall (uses wood)"})
+		var sec := GameState.wall_section_at(p2) if not secs.is_empty() else -1
+		it.setup({"type": "wall_repair", "id": "wall_repair_%d" % i, "label": "Repair wall (uses wood)", "section": sec})
 		it.position = Vector3(p2.x + inward.x * 0.9, 0, p2.y + inward.y * 0.9)
 		it.radius = 2.6
 		palisade.add_child(it)
 		wall_repairs.append(it)
+	# the gate can be opened or shut by hand, from either side
+	gate_switch = Interactable.new()
+	gate_switch.setup({"type": "gate", "id": "gate_switch", "label": "Open the gate"})
+	gate_switch.position = Vector3(g2.x, 0, g2.y)
+	gate_switch.radius = 3.6
+	palisade.add_child(gate_switch)
 	update_wall_repair()
 
 
-## The repair prompt shows along the wall only while the wall is damaged.
+## A repair prompt shows only along a damaged section, and mends that section.
 func update_wall_repair() -> void:
-	var on := GameState.building_level("palisade") > 0 and GameState.wall_hp < GameState.max_wall_hp() - 1.0
+	var up := GameState.building_level("palisade") > 0
 	for it in wall_repairs:
-		if is_instance_valid(it):
-			it.visible = on
+		if not is_instance_valid(it):
+			continue
+		var sec := int(it.data.get("section", -1))
+		var need := GameState.wall_section_wood(sec) if up and sec >= 0 else 0
+		it.visible = need > 0
+		if need > 0:
+			it.data["label"] = "Repair wall (uses %d wood)" % need
 
 
 ## Is distance s along the line inside the gate or a breach? (from index `first`)
@@ -803,7 +969,7 @@ func _scatter(s: Dictionary, size: Vector2) -> void:
 			for a in avoid_points:
 				if float(a[1]) > 4.0 and p.distance_to(a[0]) < float(a[1]) * 0.7:
 					return true
-			return false
+			return worn(p) > 0.35
 		var g := Props.grass_field(size, float(s.get("density", 1.0)) * foliage * 0.8, avoid, int(area.get("seed", 1)))
 		root.add_child(g)
 		return

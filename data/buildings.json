@@ -6,6 +6,10 @@
    "desc": "The heart of the homestead. Beds, a hearth, and the planning table.",
    "start_level": 1,
    "plot": "farmhouse",
+   "unlock": {
+    "building": "woodshed",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Drafty Farmhouse",
@@ -108,6 +112,10 @@
    "desc": "Guards posted here shoot at the dead during night raids.",
    "start_level": 0,
    "plot": "watchtower",
+   "unlock": {
+    "building": "woodshed",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Empty Rise",
@@ -162,6 +170,10 @@
    "desc": "Clean water, every day.",
    "start_level": 1,
    "plot": "well",
+   "unlock": {
+    "building": "workshop",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Fouled Well",
@@ -254,6 +266,10 @@
    "desc": "Turns fresh food and meat into preserved stores that survive the winter.",
    "start_level": 0,
    "plot": "smokehouse",
+   "unlock": {
+    "building": "palisade",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Collapsed Shed",
@@ -290,6 +306,10 @@
    "desc": "Survivors split firewood here. Winter burns it fast.",
    "start_level": 0,
    "plot": "woodshed",
+   "unlock": {
+    "building": "palisade",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Woodpile",
@@ -331,6 +351,9 @@
    "desc": "Repair weapons, craft ammunition and salvage parts.",
    "start_level": 0,
    "plot": "workshop",
+   "unlock": {
+    "quest": "find_mechanic"
+   },
    "levels": [
     {
      "name": "Rusted Toolbench",
@@ -375,6 +398,10 @@
    "desc": "Injured survivors recover here instead of bleeding out.",
    "start_level": 0,
    "plot": "infirmary",
+   "unlock": {
+    "building": "workshop",
+    "level": 1
+   },
    "levels": [
     {
      "name": "Cot in the Barn",
@@ -419,6 +446,10 @@
    "desc": "More beds means more survivors can call this place home.",
    "start_level": 0,
    "plot": "bunkhouse",
+   "unlock": {
+    "building": "farmhouse",
+    "level": 2
+   },
    "levels": [
     {
      "name": "Empty Barn Loft",

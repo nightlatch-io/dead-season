@@ -3,7 +3,8 @@
 // layer is sampled twice at different rotations and blended by noise so the
 // photo never shows its repeat; broad colour drift (dry yellow vs green,
 // light vs dark) runs over everything. Tinted by season, wet with rain,
-// buried under snow in winter.
+// buried under snow in winter. Areas can pass a wear mask (trodden paths and
+// scuffed yards round buildings), drawn in bare earth with ragged edges.
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
@@ -31,8 +32,14 @@ uniform sampler2D mud_tex : source_color, filter_linear_mipmap_anisotropic, repe
 uniform sampler2D stone_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D snow_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D snow_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D path_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D path_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 0.22;
 uniform float tex_tint = 0.3;
+// wear mask: r = how trodden (0 grass .. 1 bare path); rect = (x0, z0, 1/width, 1/depth) in metres
+uniform bool use_wear = false;
+uniform sampler2D wear_tex : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 wear_rect = vec4(-60.0, -60.0, 0.0083, 0.0083);
 
 vec3 tinted(vec3 t, vec3 c) {
 	float tl = dot(t, vec3(0.299, 0.587, 0.114));
@@ -57,14 +64,9 @@ vec3 untiled(sampler2D t, vec2 uv, float m) {
 	return mix(a, b, m);
 }
 
-// rough average colour from scattered fixed texels (the photos have no mipmaps)
+// average colour of a whole texture: its smallest mipmap (one fetch)
 vec3 avg_tex(sampler2D t) {
-	vec3 c = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		float fi = float(i);
-		c += textureLod(t, vec2(fract(fi * 0.618 + 0.11), fract(fi * 0.382 + 0.37)), 0.0).rgb;
-	}
-	return c / 8.0;
+	return textureLod(t, vec2(0.5), 14.0).rgb;
 }
 
 varying vec3 wpos;
@@ -121,6 +123,17 @@ void fragment() {
 		float sm = smoothstep(0.76, 0.84, speck + lum(sc) * 0.15) * 0.65 * (1.0 - gm * 0.6);
 		col = mix(col, sc, sm);
 		nm = mix(texture(dirt_nrm, uv).rgb, texture(grass_nrm, uv).rgb, gm);
+		if (use_wear) {
+			// trodden earth: the mask's soft edge is broken up by fine and mid
+			// noise and by the photo's own light/dark, so paths fray into the grass
+			float wr = texture(wear_tex, (p - wear_rect.xy) * wear_rect.zw).r;
+			vec3 pc = tinted(untiled(path_tex, uv * 0.85 + vec2(0.13, 0.71), swap), dirt.rgb * 1.08) * (0.9 + 0.2 * mid);
+			float w = smoothstep(0.3, 0.62, wr + (fine - 0.5) * 0.5 + (speck - 0.5) * 0.18 + (lum(pc) - lum(col)) * 0.35);
+			col = mix(col, pc, w);
+			// a darker, damper rim where the grass gives way
+			col *= 1.0 - 0.1 * w * (1.0 - w) * 4.0;
+			nm = mix(nm, texture(path_nrm, uv * 0.85 + vec2(0.13, 0.71)).rgb, w);
+		}
 	} else {
 		float gm = smoothstep(-0.05, 0.05, field - th);
 		float mm = smoothstep(0.62, 0.8, mid) * (1.0 - gm) * 0.8;
@@ -138,10 +151,15 @@ void fragment() {
 	float wet = wetness * (0.6 + 0.4 * (1.0 - big));
 	col *= 1.0 - wet * 0.35;
 	float snow = snow_amount * smoothstep(0.15, 0.45, big * 0.5 + fine * 0.5 + snow_amount * 0.45);
-	vec3 snow_c = use_tex ? texture(snow_tex, p * tex_scale * 0.7).rgb * 0.95 : vec3(0.82, 0.86, 0.93) * (0.9 + 0.12 * fine);
-	col = mix(col, snow_c, snow);
+	if (snow > 0.001) {   // most of the year: skip the snow fetches
+		vec3 snow_c = use_tex ? texture(snow_tex, p * tex_scale * 0.7).rgb * 0.95 : vec3(0.82, 0.86, 0.93) * (0.9 + 0.12 * fine);
+		col = mix(col, snow_c, snow);
+		if (use_tex) {
+			nm = mix(nm, texture(snow_nrm, p * tex_scale * 0.7).rgb, snow);
+		}
+	}
 	if (use_tex) {
-		NORMAL_MAP = mix(nm, texture(snow_nrm, p * tex_scale * 0.7).rgb, snow);
+		NORMAL_MAP = nm;
 	}
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95 - wet * 0.6, 0.6, snow);

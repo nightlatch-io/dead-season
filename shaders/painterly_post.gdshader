@@ -1,11 +1,11 @@
 // Screen-space "oil paint" pass: anisotropy-free Kuwahara filter that turns
 // the render into brush strokes, plus colour grading (cool shadows, warm
-// highlights), canvas grain and vignette.
+// highlights), optional film grain (off by default) and vignette.
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform int radius = 3;
-uniform float grain = 0.35;
+uniform float grain = 0.0;
 uniform float vignette = 0.45;
 uniform float grade = 1.0;
 uniform vec3 shadow_tint = vec3(0.86, 0.93, 1.1);
@@ -17,6 +17,15 @@ uniform float saturation = 1.0;
 uniform float contrast = 1.12;
 uniform float ink = 0.4;
 uniform vec3 paper = vec3(0.92, 0.9, 0.85);
+
+// PCG-style integer hash: uniform, no visible structure, exact on every GPU
+float hash_px(uvec2 p, uint f) {
+	uint v = p.x * 1973u + p.y * 9277u + f * 26699u;
+	v = v * 747796405u + 2891336453u;
+	v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+	v = (v >> 22u) ^ v;
+	return float(v) / 4294967295.0;
+}
 
 float luma(vec2 uv) {
 	return dot(textureLod(screen_tex, uv, 0.0).rgb, vec3(0.299, 0.587, 0.114));
@@ -77,8 +86,14 @@ void fragment() {
 	col = mix(vec3(lm), col, saturation);
 	col = (col - 0.45) * contrast + 0.45;
 	col = max(col, vec3(0.0)) * paper;
-	float g = fract(sin(dot(floor(FRAGCOORD.xy * 0.5) + floor(TIME * 24.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
-	col += (g - 0.5) * 0.09 * grain;
+	if (grain > 0.0) {
+		// Integer hash per pixel (no sin(): its precision collapses on big
+		// arguments into crawling diagonal stripes). The frame index wraps so
+		// the input never grows; stronger in the darks like real film.
+		uint fr = uint(mod(floor(TIME * 24.0), 256.0));
+		float g = hash_px(uvec2(FRAGCOORD.xy), fr);
+		col += (g - 0.5) * 0.06 * grain * (1.0 - 0.6 * smoothstep(0.2, 0.8, lm));
+	}
 	vec2 vc = uv - 0.5;
 	float vig = 1.0 - smoothstep(0.35, 0.95, length(vc * vec2(1.25, 1.0)));
 	col *= mix(1.0, vig, vignette);

@@ -70,6 +70,11 @@ func run(dir: String) -> void:
 	if "--steam" in OS.get_cmdline_user_args():
 		await _steam_tour(main)
 		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bench"):
+			await load("res://scripts/dev/bench.gd").run(self, main, a)
+			get_tree().quit()
+			return
 	if "--art" in OS.get_cmdline_user_args():
 		await _art_tour(main)
 		return
@@ -378,6 +383,17 @@ func _tutorial_tour(main: Node) -> void:
 		game.local_player.global_position = Vector3(-30 + 0.985 * 2.0, 0.2, 12 + 0.174 * 2.0)
 		await wait(1.5)
 		await shot("t15_barn_inside")
+	if OS.get_cmdline_user_args().has("--map"):   # building icons, named on the big map
+		for bid in ["well", "garden", "workshop", "watchtower", "smokehouse"]:
+			DevConsole.commands["build"]["cb"].call([bid, "1"])
+		game.local_player.global_position = Vector3(0, 0.2, 2)
+		await wait(1.5)
+		await shot("t16_minimap_icons")
+		game.open_map()
+		await wait(1.0)
+		await shot("t17_map_labels")
+		game.close_menus_for_test()
+		await wait(0.3)
 	if OS.get_cmdline_user_args().has("--nest"):
 		GameState.start_quest("reclaim_outskirts", true)
 		game.load_area("outskirts", Vector2.INF)
@@ -389,6 +405,34 @@ func _tutorial_tour(main: Node) -> void:
 		game.cam_dist = 14.0
 		await wait(3.0)
 		await shot("t19_nest")
+	if OS.get_cmdline_user_args().has("--progress"):   # building unlocks, workshop packs, construction tag
+		var pm: Control = HomesteadMenu.new()
+		game.show_menu(pm)
+		await wait(1.0)
+		await shot("t21_planner_buildings_start")
+		pm.tabs.current_tab = 3
+		pm._after_tab()
+		await wait(0.5)
+		await shot("t22_planner_workshop")
+		game.close_menus_for_test()
+		await wait(0.3)
+		var pst: Dictionary = game.local_player.state()
+		pst["pack"]["sturdy_pack"] = 1
+		pst["backpack"] = "hiking_pack"
+		game.show_menu(InventoryMenu.new())
+		await wait(1.0)
+		await shot("t23_pack_weight_line")
+		game.close_menus_for_test()
+		await wait(0.3)
+		var gb: Dictionary = GameState.buildings["garden"]
+		gb["target"] = int(gb["level"]) + 1
+		gb["hours"] = 10.0
+		gb["progress"] = 4.0
+		GameState.buildings_changed.emit()
+		if game.builder.plots.has("garden"):
+			game.local_player.global_position = game.builder.plots["garden"].global_position + Vector3(0, 0.1, -5.0)
+		await wait(3.0)
+		await shot("t24_construction_tag")
 	if OS.get_cmdline_user_args().has("--jobs"):   # the planner's job pop-out
 		var hm: Control = HomesteadMenu.new()
 		game.show_menu(hm)
@@ -407,6 +451,38 @@ func _tutorial_tour(main: Node) -> void:
 			await wait(0.5)
 			await shot("t20_job_popout")
 		game.close_menus_for_test()
+		await wait(0.3)
+	if OS.get_cmdline_user_args().has("--ui"):   # options waiting for Apply, scroll bars, loot Eat, load list
+		var uo: Control = OptionsPanel.new()
+		game.hud.add_child(uo)
+		await wait(0.5)
+		uo.stage_preset("Ultra" if str(Settings.get_val("preset")) == "Low" else "Low")
+		await wait(0.3)
+		await shot("u1_options_staged")
+		uo._go_tab(1)
+		uo._on_tab_changed(2)
+		await wait(0.4)
+		await shot("u2_options_apply_prompt")
+		uo.discard_pending()
+		uo.queue_free()
+		await wait(0.3)
+		var ul: Control = load("res://scripts/ui/loot_menu.gd").new().setup("shot", {"canned_beans": 2, "bottled_water": 1, "bandage": 2, "cloth": 3,
+			"scrap": 4, "wood": 6, "pistol_ammo": 9, "jerky": 1, "medkit": 1}, "Kitchen cupboard")
+		game.show_menu(ul)
+		await wait(1.0)
+		await shot("u3_loot_eat")
+		game.close_menus_for_test()
+		await wait(0.3)
+		var lp: Control = LoadPanel.new()
+		game.hud.add_child(lp)
+		await wait(0.6)
+		await shot("u4_load_list")
+		lp.queue_free()
+		var cp: Control = CreditsPanel.new()
+		game.hud.add_child(cp)
+		await wait(0.6)
+		await shot("u5_credits")
+		cp.queue_free()
 		await wait(0.3)
 	if OS.get_cmdline_user_args().has("--stash"):
 		var sm: Control = StashMenu.new()
@@ -493,7 +569,7 @@ func _wall_tour(main: Node) -> void:
 		await shot(spot[0])
 	# damaged: the prompt shows at the wall
 	GameState.add_to_stash("wood", 10)
-	GameState.damage_walls(300.0)
+	GameState.damage_wall_section(GameState.wall_section_at(Vector2(-24.5, -6.0)), 0.8)
 	pl.global_position = Vector3(-23.0, 0, -6.0)
 	game.cam_dist = 14.0
 	await wait(2.5)

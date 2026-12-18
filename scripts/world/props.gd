@@ -485,9 +485,139 @@ static func shop(d: Dictionary) -> Node3D:
 	return root
 
 
+static var _barn_cache := {}   # kit Mesh -> {roof, base, sides: [4]} split meshes
+
+
+## The barn kit is one mesh. Split it so that while you're inside only the
+## roof ("Roof", roof group) fades: the floor and anything low never fade,
+## and each wall (with its doors and windows) is its own piece, listed in the
+## roof's "walls_view", that the game fades only while it stands between you
+## and the camera (Game._update_roofs).
+static func _barn_split(kit: Node3D, root: Node3D, shell: AABB) -> void:
+	var main: MeshInstance3D = null
+	var most := 0
+	for mi in kit.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		if m.mesh == null:
+			continue
+		var n := 0
+		for s in m.mesh.get_surface_count():
+			n += m.mesh.surface_get_array_len(s)
+		if n > most:
+			most = n
+			main = m
+	var roof := Node3D.new()
+	roof.name = "Roof"
+	roof.add_to_group("roof")
+	roof.set_meta("centre", Vector3(shell.get_center().x, 0, shell.get_center().z))
+	roof.set_meta("half", Vector2(shell.size.x / 2 - 0.2, shell.size.z / 2 - 0.2))
+	root.add_child(roof)
+	if main == null:
+		return
+	var xf := xform_to(root, main)
+	if not _barn_cache.has(main.mesh):
+		_barn_cache[main.mesh] = _barn_split_mesh(main, xf, shell)
+	var parts: Dictionary = _barn_cache[main.mesh]
+	var view: Array = []
+	var add := func(parent: Node3D, mesh: ArrayMesh, nm: String) -> MeshInstance3D:
+		if mesh == null or mesh.get_surface_count() == 0:
+			return null
+		var inst := MeshInstance3D.new()
+		inst.name = nm
+		inst.mesh = mesh
+		inst.transform = xf
+		parent.add_child(inst)
+		return inst
+	add.call(roof, parts["roof"], "RoofMesh")
+	add.call(root, parts["base"], "BarnFloor")
+	var sides: Array = []
+	for i in 4:
+		var w: MeshInstance3D = add.call(root, parts["sides"][i], "BarnWall%d" % i)
+		sides.append(w)
+		if w:
+			view.append(w)
+	# doors, windows and trim pieces go with the wall they sit on
+	for mi in kit.find_children("*", "MeshInstance3D", true, false):
+		if mi == main:
+			continue
+		view.append(mi)
+	main.get_parent().remove_child(main)
+	main.queue_free()
+	roof.set_meta("walls_view", view)
+
+
+## Sort the kit's triangles (in barn space) into roof, floor and four walls.
+static func _barn_split_mesh(main: MeshInstance3D, xf: Transform3D, shell: AABB) -> Dictionary:
+	var mesh: Mesh = main.mesh
+	var roof_low := INF
+	var roof_surf: Array[bool] = []
+	for s in mesh.get_surface_count():
+		var src := mesh.surface_get_material(s)
+		var is_roof := src != null and src.resource_name.to_lower().contains("roof")
+		roof_surf.append(is_roof)
+		if is_roof:
+			for v: Vector3 in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				roof_low = minf(roof_low, (xf * v).y)
+	if roof_low == INF:
+		roof_low = shell.position.y + shell.size.y * 0.4
+	var tools: Array = []   # 0 roof, 1 floor, 2..5 walls (back z0, front z1, left x0, right x1)
+	for g in 6:
+		tools.append({})
+	for s in mesh.get_surface_count():
+		var mdt := MeshDataTool.new()
+		if mdt.create_from_surface(mesh as ArrayMesh, s) != OK:
+			continue
+		var mat: Material = main.get_active_material(s)
+		var has_uv: bool = (mdt.get_format() & Mesh.ARRAY_FORMAT_TEX_UV) != 0
+		for f in mdt.get_face_count():
+			var a := xf * mdt.get_vertex(mdt.get_face_vertex(f, 0))
+			var b := xf * mdt.get_vertex(mdt.get_face_vertex(f, 1))
+			var c := xf * mdt.get_vertex(mdt.get_face_vertex(f, 2))
+			var cen := (a + b + c) / 3.0
+			var nrm := (b - a).cross(c - a)
+			nrm = nrm.normalized() if nrm.length() > 0.000001 else Vector3.UP
+			var g := 0
+			if roof_surf[s] or (cen.y > roof_low - 0.05 and absf(nrm.y) > 0.35):
+				g = 0
+			elif cen.y < 0.6 and absf(nrm.y) > 0.6:
+				g = 1
+			else:
+				var d := [absf(cen.z - shell.position.z), absf(cen.z - shell.end.z), absf(cen.x - shell.position.x), absf(cen.x - shell.end.x)]
+				var best := 0
+				for k in 4:
+					if d[k] < d[best]:
+						best = k
+				g = 2 + best
+			var tl: Dictionary = tools[g]
+			if not tl.has(s):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st.set_material(mat)
+				tl[s] = st
+			var st2: SurfaceTool = tl[s]
+			for k in 3:
+				var vi := mdt.get_face_vertex(f, k)
+				st2.set_normal(mdt.get_vertex_normal(vi))
+				if has_uv:
+					st2.set_uv(mdt.get_vertex_uv(vi))
+				st2.add_vertex(mdt.get_vertex(vi))
+	var out := {"roof": null, "base": null, "sides": [null, null, null, null]}
+	for g in 6:
+		var am := ArrayMesh.new()
+		for s in (tools[g] as Dictionary).keys():
+			(tools[g][s] as SurfaceTool).commit(am)
+		if g == 0:
+			out["roof"] = am
+		elif g == 1:
+			out["base"] = am
+		else:
+			out["sides"][g - 2] = am
+	return out
+
+
 ## The barn can be walked into: the gap between its two sliding doors at the
 ## front is open. Its walls are solid (four wall colliders, not one block),
-## it fades like a house roof while you're inside, and it has hay inside.
+## only its roof fades while you're inside (see _barn_split), and it has hay inside.
 static func barn(d: Dictionary) -> Node3D:
 	var sz: Array = d.get("size", [10, 14])
 	var kit := farm_model("BigBarn" if float(sz[1]) > 12 else "Barn", maxf(float(sz[0]) / 7.7, float(sz[1]) / 8.2) * 0.95)
@@ -523,10 +653,9 @@ static func barn(d: Dictionary) -> Node3D:
 		col_box(b, Vector3(t, wh, z1 - z0), Vector3(x1, wh / 2, (z0 + z1) / 2))            # right
 		col_box(b, Vector3(g0 - x0, wh, t), Vector3((x0 + g0) / 2, wh / 2, z1))            # front, left of the door
 		col_box(b, Vector3(x1 - g1, wh, t), Vector3((g1 + x1) / 2, wh / 2, z1))            # front, right of the door
-		# fade the whole barn while you're inside (same as a house roof)
-		kit.add_to_group("roof")
-		kit.set_meta("centre", Vector3(shell.get_center().x, 0, shell.get_center().z))
-		kit.set_meta("half", Vector2(shell.size.x / 2 - 0.2, shell.size.z / 2 - 0.2))
+		# while you're inside only the roof fades; the floor stays, and each
+		# wall fades only while it stands between you and the camera
+		_barn_split(kit, root, shell)
 		# hay along the back and one side, clear of the doorway
 		var r := rng_for(int(float(sz[0]) * 13 + float(sz[1])))
 		for i in 3:
@@ -1577,7 +1706,7 @@ static func homestead_building(id: String, level: int, constructing: bool) -> No
 					box(root, Vector3(1.2, 0.3, 0.05), Vector3(0, 3.2, float(dd["size"][1]) / 2 + 0.2), Mats.glow(Color(0.6, 0.05, 0.05), 0.4))
 					box(root, Vector3(0.3, 1.2, 0.05), Vector3(0, 3.2, float(dd["size"][1]) / 2 + 0.2), Mats.glow(Color(0.6, 0.05, 0.05), 0.4))
 	if constructing:
-		root.add_child(scaffold(r))
+		root.add_child(scaffold(r, id))
 	return root
 
 
@@ -1605,7 +1734,7 @@ static func _bed_row(pos: Vector3, length: float, r: RandomNumberGenerator) -> N
 	return root
 
 
-static func scaffold(r: RandomNumberGenerator) -> Node3D:
+static func scaffold(r: RandomNumberGenerator, id := "") -> Node3D:
 	var root := Node3D.new()
 	root.name = "Scaffold"
 	var wm := Mats.wood(Color(0.55, 0.45, 0.3))
@@ -1616,7 +1745,10 @@ static func scaffold(r: RandomNumberGenerator) -> Node3D:
 		box(root, Vector3(6.2, 0.08, 0.3), Vector3(0, y, 2.5), wm)
 		box(root, Vector3(6.2, 0.08, 0.3), Vector3(0, y, -2.5), wm)
 	box(root, Vector3(1.2, 0.6, 0.8), Vector3(3.5, 0.3, 3.0), Mats.wood())
-	tag_label(root, "UNDER CONSTRUCTION", Vector3(0, 4.8, 0), 40)
+	# small warm "Under construction 40%" with a green progress bar under it
+	var tag: Node3D = load("res://scripts/world/build_tag.gd").new().setup(id)
+	tag.position = Vector3(0, 4.8, 0)
+	root.add_child(tag)
 	return root
 
 

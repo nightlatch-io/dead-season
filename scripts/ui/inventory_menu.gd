@@ -42,7 +42,7 @@ func _fill_pack() -> void:
 	wbar.notches = false
 	var wrow := HBoxContainer.new()
 	wrow.add_theme_constant_override("separation", 16)
-	var wl := UIKit.label(UIKit.weight_pair(p.pack_weight(), p.pack_capacity(), 0), 20, UIKit.MUTED)
+	var wl := UIKit.label("%s: %s" % [p.pack_name(), UIKit.weight_pair(p.pack_weight(), p.pack_capacity(), 0)], 20, UIKit.MUTED)
 	wl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -61,6 +61,8 @@ func _fill_pack() -> void:
 			if d.has(k):
 				var v := int(d[k]) * (-1 if k == "fatigue" else 1)
 				eff.append("%+d %s" % [v, names[k]])
+		if d.has("capacity"):
+			eff.append("+%s carry, choose to wear it" % GameState.weight_text(float(d["capacity"])))
 		var txt := "%s  ×%d" % [d.get("name", it), int(pack[it])]
 		if p.quick_item() == it:
 			txt = "★ " + txt + "   (quick use)"

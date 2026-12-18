@@ -19,4 +19,14 @@ copy() { # slug size
 }
 for s in $GROUND; do copy $s 2048; done
 for s in $PROPS; do copy $s 1024; done
+# ambientCG (CC0) 1K sets, fetched by tools/ambientcg_fetch.sh; slug is the id in lower case
+ACG="Grass004 Ground037 Ground003"
+for a in $ACG; do
+  s=$(echo "$a" | tr 'A-Z' 'a-z'); mkdir -p "$DST/$s"
+  for k in Color:albedo NormalGL:normal; do   # the ground shader uses no roughness map
+    src="raw_assets/ambientcg/$a/${a}_1K-JPG_${k%%:*}.jpg"; out="$DST/$s/${k##*:}.jpg"
+    [ -f "$src" ] || { echo "missing $src"; continue; }
+    [ -f "$out" ] || convert "$src" -quality 90 "$out"
+  done
+done
 echo done

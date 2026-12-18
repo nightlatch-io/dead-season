@@ -43,6 +43,8 @@ func build() -> void:
 		if Net.is_host() and GameState.active:
 			SaveSystem.autosave("quit")
 		get_tree().quit()))
+	# down from Quit wraps to Resume and back
+	UIKit.wrap_column(body.get_children().filter(func(c): return c is Button))
 
 
 func _toggle_slots() -> void:

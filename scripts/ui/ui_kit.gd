@@ -116,12 +116,123 @@ static func theme() -> Theme:
 	t.set_stylebox("panel", "TooltipPanel", _box(INK, GOLD_DIM, 1, 3))
 	t.set_constant("separation", "VBoxContainer", 8)
 	t.set_constant("separation", "HBoxContainer", 10)
-	var sc := _box(Color(0.1, 0.08, 0.06, 0.6), Color(0, 0, 0, 0), 0, 2)
-	t.set_stylebox("scroll", "VScrollBar", sc)
-	t.set_stylebox("grabber", "VScrollBar", _box(GOLD_DIM, GOLD_DIM, 0, 2))
-	t.set_stylebox("grabber_highlight", "VScrollBar", _box(GOLD, GOLD, 0, 2))
+	_scroll_bars(t)
 	_theme = t
 	return t
+
+
+## Thin ornate brass scroll bars for every list (tools/gen_ui_art.py, "scroll"):
+## a narrow slot with lozenge finials and a knurled brass thumb whose length
+## shows how much of the list is on screen. 14 px wide, kept clear of the
+## content by ScrollContainer's separation.
+static func _scroll_bars(t: Theme) -> void:
+	var track := _scroll_art("scroll_track", 7, 12)
+	var thumb := _scroll_art("scroll_thumb", 7, 10)
+	var thumb_hi := _scroll_art("scroll_thumb_hi", 7, 10)
+	for cls in ["VScrollBar"]:
+		t.set_stylebox("scroll", cls, track)
+		t.set_stylebox("scroll_focus", cls, track)
+		t.set_stylebox("grabber", cls, thumb)
+		t.set_stylebox("grabber_highlight", cls, thumb_hi)
+		t.set_stylebox("grabber_pressed", cls, thumb_hi)
+		var none := ImageTexture.new()
+		for ic in ["increment", "increment_highlight", "increment_pressed", "decrement", "decrement_highlight", "decrement_pressed"]:
+			t.set_icon(ic, cls, none)
+	# horizontal bars (rare): the same brass, plainly
+	t.set_stylebox("scroll", "HScrollBar", _pad(_box(Color(0.055, 0.06, 0.08, 0.9), GOLD_DIM, 1, 3), 0, 4))
+	t.set_stylebox("grabber", "HScrollBar", _pad(_box(GOLD_DIM, Color(0.03, 0.03, 0.04), 1, 3), 0, 4))
+	t.set_stylebox("grabber_highlight", "HScrollBar", _pad(_box(GOLD, Color(0.03, 0.03, 0.04), 1, 3), 0, 4))
+	t.set_stylebox("grabber_pressed", "HScrollBar", _pad(_box(GOLD, Color(0.03, 0.03, 0.04), 1, 3), 0, 4))
+	# a little air between a list and its bar, so the bar never touches the rows
+	t.set_constant("scrollbar_v_separation", "ScrollContainer", 8)
+	t.set_constant("scrollbar_h_separation", "ScrollContainer", 8)
+
+
+static func _scroll_art(name: String, side: float, ends: float) -> StyleBoxTexture:
+	var s := StyleBoxTexture.new()
+	s.texture = load("res://assets/ui/%s.png" % name)
+	s.texture_margin_left = side
+	s.texture_margin_right = side
+	s.texture_margin_top = ends
+	s.texture_margin_bottom = ends
+	s.content_margin_left = side
+	s.content_margin_right = side
+	s.content_margin_top = ends
+	s.content_margin_bottom = ends
+	# the middle repeats, so the knurl keeps its pitch on a long thumb
+	s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	return s
+
+
+## Keeps the controller inside a panel that sits over other UI (a menu, a
+## sub-panel over the pause menu, a title-screen window): focus that walks
+## out is put back on the last control inside, and when the panel closes the
+## control focused before it opened gets focus back. Call from _ready (the
+## panel must be in the tree). The newest trapped panel wins.
+static var _traps: Array = []
+
+
+static func trap_focus(root: Control) -> void:
+	var vp := root.get_viewport()
+	if vp == null:
+		return
+	_traps.append(root)
+	var before: Control = vp.gui_get_focus_owner()
+	var last: Array = [null]
+	var on_change := func(c: Control) -> void:
+		_traps = _traps.filter(func(r): return is_instance_valid(r) and r.is_inside_tree() and not r.is_queued_for_deletion())
+		if _traps.is_empty() or _traps[-1] != root or c == null:
+			return
+		if root.is_ancestor_of(c):
+			last[0] = c
+			return
+		# escaped: back to where it was inside the panel
+		var back: Control = last[0]
+		if back == null or not is_instance_valid(back) or back.is_queued_for_deletion() or not root.is_ancestor_of(back) or not back.is_visible_in_tree():
+			back = null
+			for n in root.find_children("*", "Control", true, false):
+				if n is Control and n.focus_mode == Control.FOCUS_ALL and n.is_visible_in_tree() and not n.is_queued_for_deletion() and not _dying(n, root):
+					back = n
+					break
+		if back:
+			back.grab_focus.call_deferred()
+	vp.gui_focus_changed.connect(on_change)
+	root.tree_exiting.connect(func():
+		_traps.erase(root)
+		if vp.gui_focus_changed.is_connected(on_change):
+			vp.gui_focus_changed.disconnect(on_change)
+		# hand focus back to what had it before this panel opened
+		if before and is_instance_valid(before) and before.is_inside_tree() and not before.is_queued_for_deletion() \
+				and before.focus_mode == Control.FOCUS_ALL and before.is_visible_in_tree():
+			before.grab_focus.call_deferred())
+
+
+## Vertical wrap for a simple column of buttons: down from the last goes to
+## the first, up from the first to the last.
+static func wrap_column(buttons: Array) -> void:
+	var bs: Array = buttons.filter(func(b): return b is Control and (b as Control).focus_mode == Control.FOCUS_ALL)
+	if bs.size() < 2:
+		return
+	var first: Control = bs[0]
+	var last: Control = bs[-1]
+	last.focus_neighbor_bottom = last.get_path_to(first)
+	first.focus_neighbor_top = first.get_path_to(last)
+
+
+## "{zoom} {aim_stick} scroll" for prompt_line, worded for the device in use.
+static func scroll_hint(dpad := true) -> String:
+	if Settings.show_pad():
+		return ("{zoom} or {aim_stick} scroll" if dpad else "{aim_stick} scroll")
+	return "Wheel or arrow keys: scroll" if dpad else "Mouse wheel: scroll"
+
+
+## Lets a controller scroll a read-only text box (credits, notes, changelog):
+## the right stick always, and the d-pad / arrows too when `dpad` (use that
+## only where up / down have nothing else to do).
+static func pad_scroll(sc: ScrollContainer, dpad := false) -> void:
+	var n: Node = load("res://scripts/ui/pad_scroll.gd").new()
+	n.set("dpad", dpad)
+	sc.add_child(n)
 
 
 ## A 9-slice StyleBoxTexture from assets/ui/<name>.png.

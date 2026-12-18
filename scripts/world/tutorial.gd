@@ -225,7 +225,7 @@ func _process(delta: float) -> void:
 	var p := _player()
 	if p == null:
 		return
-	var paused := get_tree().paused
+	var paused := get_tree().paused or menu_up   # menus no longer pause the world: ignore input meant for them
 	match step:
 		S_MOVE:
 			if _last_pos != Vector3.INF and not paused:

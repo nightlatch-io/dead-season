@@ -160,6 +160,8 @@ func _build_ui() -> void:
 	tick.timeout.connect(func(): upd.text = Updater.status)
 	upd.add_child(tick)
 	sub_layer = root
+	# down from Quit wraps to the top, up from the top to Quit
+	UIKit.wrap_column(menu.get_children())
 	UIKit.focus_first(menu)
 	# once per launch: say what the updater is doing, until the player closes it
 	if not Engine.has_meta("update_popup_shown") and DisplayServer.get_name() != "headless":
@@ -167,14 +169,35 @@ func _build_ui() -> void:
 		_sub(load("res://scripts/ui/update_panel.gd").new())
 
 
+## Opens a window over the title (new game, load, options...). Only one at a
+## time: opening another closes the first (the update window that opens by
+## itself at launch, for one). The menu behind takes no input meanwhile and
+## gets focus back when the last window closes.
+var _panels: Array[Control] = []
+
+
 func _sub(panel: Control) -> void:
+	for old in _panels:
+		if is_instance_valid(old) and not old.is_queued_for_deletion():
+			old.queue_free()
+	_panels.assign(_panels.filter(func(x): return is_instance_valid(x) and not x.is_queued_for_deletion()))
 	# the main menu behind a panel must not take controller or mouse input
 	_menu_enabled(false)
+	_panels.append(panel)
 	sub_layer.add_child(panel)
 	panel.tree_exited.connect(func():
-		if is_inside_tree():
+		_panels.erase(panel)
+		if is_inside_tree() and _open_panels() == 0:
 			_menu_enabled(true)
 			UIKit.focus_first(menu))
+
+
+func _open_panels() -> int:
+	var n := 0
+	for x in _panels:
+		if is_instance_valid(x) and x.is_inside_tree() and not x.is_queued_for_deletion():
+			n += 1
+	return n
 
 
 func _menu_enabled(on: bool) -> void:

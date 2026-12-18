@@ -60,8 +60,6 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 90.0
-	sun.shadow_blur = 1.5
-	sun.light_angular_distance = 1.0
 	add_child(sun)
 	rain = _weather_particles(false)
 	snow = _weather_particles(true)
@@ -76,6 +74,15 @@ func apply_settings() -> void:
 	var q := int(Settings.get_val("shadows", 3))
 	sun.shadow_enabled = q > 0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q <= 2 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	# Soft sun shadows are filtered with per-pixel rotated samples. Without TAA
+	# to average them out, a wide penumbra shows that rotation as a fine
+	# diagonal crawl, so the sun is a point source (crisp, clean edges) unless
+	# TAA is on to smooth a softer one.
+	var taa := bool(Settings.get_val("taa", false))
+	sun.light_angular_distance = 0.6 if taa else 0.0
+	sun.shadow_blur = 1.2 if taa else 0.7
+	# the far shadow split is barely seen from the game's camera height
+	sun.directional_shadow_max_distance = 70.0 if q <= 2 else 90.0
 	var cam_attr: CameraAttributesPractical = we.camera_attributes
 	cam_attr.dof_blur_far_enabled = bool(Settings.get_val("dof", true))
 	cam_attr.dof_blur_far_distance = 55.0

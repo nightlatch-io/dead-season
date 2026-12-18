@@ -189,10 +189,58 @@ func _reward_lines(cur: Dictionary, nxt: Dictionary) -> Array:
 	return out
 
 
-func _buildings(box: VBoxContainer) -> void:
-	UIKit.clear(box)
+## The next locked buildings worth mentioning (at most two): ones whose
+## unlock only needs something already in reach (a building on offer, or a
+## task already started).
+func _coming_up() -> Array:
+	var out := []
 	for b in Content.list("buildings"):
 		var id: String = b["id"]
+		if GameState.building_unlocked(id):
+			continue
+		var u: Variant = b.get("unlock", {})
+		var near := true
+		for c in (u if u is Array else [u]):
+			if c is Dictionary and c.has("building") and not GameState.building_unlocked(str(c["building"])):
+				near = false
+			if c is Dictionary and c.has("quest") and not GameState.quests.has(str(c["quest"])):
+				near = false
+		if near:
+			out.append(id)
+		if out.size() >= 2:
+			break
+	return out
+
+
+func _buildings(box: VBoxContainer) -> void:
+	UIKit.clear(box)
+	# what opens up next, in one or two short lines (not a wall of locked items)
+	var soon := _coming_up()
+	if not soon.is_empty():
+		# buildings that open up the same way share a line
+		var by_how := {}
+		for id in soon:
+			var how := GameState.unlock_text(id)
+			if not by_how.has(how):
+				by_how[how] = []
+			by_how[how].append("[color=#c9a45c]%s[/color]" % GameState.building_def(id).get("name", id))
+		var cu := VBoxContainer.new()
+		cu.name = "ComingUp"
+		cu.add_theme_constant_override("separation", 2)
+		var first := true
+		for how in by_how:
+			var line := UIKit.rich("[color=#a09478][b]%s[/b][/color]  %s  [color=#8a8070]once you[/color] %s" % [
+				"Coming up:" if first else "", " and ".join(by_how[how]), how.substr(0, 1).to_lower() + how.substr(1)])
+			line.add_theme_font_size_override("normal_font_size", 18)
+			line.add_theme_font_size_override("bold_font_size", 18)
+			cu.add_child(line)
+			first = false
+		box.add_child(cu)
+		box.add_child(HSeparator.new())
+	for b in Content.list("buildings"):
+		var id: String = b["id"]
+		if not GameState.building_unlocked(id):
+			continue
 		var st: Dictionary = GameState.buildings.get(id, {"level": 0, "target": 0})
 		var lvl := int(st["level"])
 		var cur := GameState.building_level_def(id, lvl)
@@ -438,18 +486,29 @@ func _best(sd: Dictionary) -> String:
 func _defenses(box: VBoxContainer) -> void:
 	UIKit.clear(box)
 	var guards := mini(GameState._count_job("guard"), int(GameState.bonus("guard_slots")))
-	var t := "[b]Defense[/b]  %d\n[b]Tonight[/b]  about %d of the dead\n[b]Walls[/b]  %d / %d\n[b]Guards[/b]  %d of %d\n" % [int(GameState.defense_rating()), int(GameState.raid_threat()),
-		int(GameState.wall_hp), int(GameState.max_wall_hp()), guards, int(GameState.bonus("guard_slots"))]
-	t += "\nRaids wear the wall down. Repair it with wood from the stash: press the button below, or walk up to the wall. You have %d wood." % GameState.stash_count("wood")
+	var t := "[b]Defense[/b]  %d\n[b]Next horde[/b]  %s\n[b]Wall[/b]  %d%%\n[b]Guards[/b]  %d of %d\n" % [int(GameState.defense_rating()), GameState.horde_status_text(),
+		roundi(100.0 * GameState.wall_hp / maxf(1.0, GameState.max_wall_hp())), guards, int(GameState.bonus("guard_slots"))]
+	t += "\n%s\nTo repair, walk up to the damaged part of the wall. Wood comes from your backpack first, then the stash (%d in the stash)." % [GameState.wall_damage_text(), GameState.stash_count("wood")]
 	var rt := UIKit.rich(t)
 	rt.add_theme_font_size_override("normal_font_size", 24)
 	rt.add_theme_font_size_override("bold_font_size", 24)
 	box.add_child(rt)
-	var rep := UIKit.button("Repair the wall (uses wood)", func(): GameState.req("repair_walls", []), 420)
+	var rep := UIKit.button("Where is the damage?", func(): GameState.notify.emit(GameState.wall_damage_text(), "build"), 420)
 	rep.set_meta("fkey", "repair")
 	UIKit.speak_on_focus(rep, Narrator.line("Be home at nightfall and you fight the raid yourself. Stay away, and the walls and guards must hold on their own."))
-	rep.disabled = GameState.wall_hp >= GameState.max_wall_hp() or GameState.stash_count("wood") <= 0
+	rep.disabled = GameState.wall_damaged_sections().is_empty()
 	box.add_child(rep)
+
+
+## The building level that lets the workshop make things of this tier
+## ("Machine Shop").
+func _tier_name(t: int) -> String:
+	for b in Content.list("buildings"):
+		var levels: Array = b.get("levels", [])
+		for lv in levels:
+			if int(lv.get("bonus", {}).get("craft_tier", 0)) >= t:
+				return str(lv.get("name", "workshop"))
+	return "better workshop"
 
 
 func _workshop(box: VBoxContainer) -> void:
@@ -462,10 +521,19 @@ func _workshop(box: VBoxContainer) -> void:
 		var req_tier: int = r[3]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 24)
-		var b := UIKit.item_button(id, "Make %d %s%s" % [gives, Content.item_name(id), "" if tier >= req_tier else "  (better workshop)"],
-			func(): GameState.req("craft", [id]), 460)
+		var d := Content.item(id)
+		var what := "Make %d %s" % [gives, Content.item_name(id)]
+		if d.has("capacity"):
+			# a backpack: say how much more it carries
+			what = "Make a %s  (+%s carry)" % [Content.item_name(id), GameState.weight_text(float(d["capacity"]))]
+		if tier < req_tier:
+			what += "  (needs the %s)" % _tier_name(req_tier)
+		var b := UIKit.item_button(id, what, func():
+			var me: String = game.local_player.survivor_id if game and game.local_player else ""
+			GameState.req("craft", [id, me]), 460)
 		b.disabled = tier < req_tier or not GameState.can_afford(needs)
 		b.set_meta("fkey", "craft:" + id)
+		UIKit.speak_on_focus(b, str(d.get("desc", "")))
 		row.add_child(b)
 		row.add_child(UIKit.cost_row(needs, 34))
 		box.add_child(row)

@@ -17,12 +17,16 @@ func _map(box: VBoxContainer) -> void:
 	box.add_child(c)
 	var m := Minimap.new()
 	m.game = game
-	m.meters = 70.0
-	m.custom_minimum_size = Vector2(440, 440)
+	# home is small and busy: zoom in so every building's name fits
+	m.meters = 40.0 if game and game.area_def.get("kind") == "homestead" else 70.0
+	m.show_labels = true
+	m.custom_minimum_size = Vector2(400, 400)
 	if game and game.hud and game.hud.minimap:
 		m.objective_pos = game.hud.minimap.objective_pos
 	c.add_child(m)
-	box.add_child(UIKit.label("Up is the way the camera faces. Gold: your goal. Red: the dead nearby.", 18, UIKit.MUTED))
+	var key := UIKit.label("Up is the way the camera faces. Gold: your goal. Red dots: the dead nearby. Orange or red wall: damaged.", 18, UIKit.MUTED)
+	key.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(key)
 
 
 func min_size() -> Vector2:

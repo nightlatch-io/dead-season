@@ -73,7 +73,10 @@ func _ready() -> void:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.follow_focus = true
 	sc.add_child(_notes)
+	# the buttons sit in one row, so the d-pad's up / down scroll the notes
+	UIKit.pad_scroll(sc, true)
 	vb.add_child(sc)
+	vb.add_child(UIKit.prompt_line(UIKit.scroll_hint() + "    {ui_cancel} close", 17))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	vb.add_child(row)
@@ -85,6 +88,7 @@ func _ready() -> void:
 		queue_free(), 200)
 	row.add_child(back)
 	UIKit.focus_first(row)
+	UIKit.trap_focus(self)
 	_check()
 
 

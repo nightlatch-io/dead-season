@@ -31,10 +31,14 @@ var _sync_t := 0.0
 var _spawn_t := 0.0
 var _nest_t: Dictionary = {}
 var _dormant_nests: Dictionary = {}   # nest id -> Interactable, until the story introduces them
+var _nest_label_t := 0.0
 var _area_loaded_ms := 0
 var raid_active := false
 var raid_remaining := 0
 var _raid_t := 0.0
+var _raid_pressure := 1.0          # tonight's horde against the defenses (above 1: it can break the wall)
+var _wall_poly := PackedVector2Array()
+var _wall_poly_area := ""
 var _guard_t := 0.0
 var _damage_flash := 0.0
 var _arrive_msg := ""
@@ -82,6 +86,7 @@ func _ready() -> void:
 	GameState.dawn.connect(_on_dawn)
 	GameState.dusk_warning.connect(_on_dusk_warning)
 	GameState.buildings_changed.connect(_on_buildings_changed)
+	GameState.wall_changed.connect(_on_buildings_changed)
 	GameState.victory.connect(func(): hud.banner("WRENFIELD STANDS", "Every district has been reclaimed. The town is ours again.", 10.0, true))
 	GameState.quest_updated.connect(func(_id, _t): _wake_nests_if_due.call_deferred())
 	GameState.season_changed.connect(func(s): hud.banner(s.get("name", "").to_upper(), s.get("desc", ""), 6.0, true))
@@ -220,6 +225,10 @@ func load_area(id: String, arrive: Vector2) -> void:
 			_set_nest_awake(builder.nests[nid], false)
 			_dormant_nests[nid] = builder.nests[nid]
 		builder.nests.clear()
+	else:
+		for nid in builder.nests.keys():
+			_set_nest_awake(builder.nests[nid], true)
+	_update_nest_labels()
 	_update_gate()
 	# navigation bake (synchronous: happens behind the loading fade)
 	var t0 := Time.get_ticks_msec()
@@ -292,6 +301,32 @@ func _spawn_follower(sid: String, leader: Node3D, at: Vector2, slot: int) -> voi
 	npcs[n] = f
 	if Net.is_host():
 		Net.zombie_spawned(n, "follower:" + sid, f.global_position)
+
+
+## GameState.rescue_survivor (host) calls this: the survivor stands up where
+## they were found and, if there's room in the party, follows the leader
+## from there on as a follower beside them.
+func on_survivor_rescued(sid: String, joins: bool) -> void:
+	if builder == null or not Net.is_host():
+		return
+	var at := Vector2.INF
+	for iid in builder.interactables.keys():
+		var it: Interactable = builder.interactables[iid]
+		if is_instance_valid(it) and it.kind == "rescue" and it.data.get("survivor", "") == sid:
+			at = Vector2(it.global_position.x, it.global_position.z)
+			it.queue_free()
+			builder.interactables.erase(iid)
+			break
+	var leader: Node3D = players.get(1, local_player)
+	if not joins or leader == null or not is_instance_valid(leader) or npcs.has("F_" + sid):
+		return
+	if at == Vector2.INF:
+		at = Vector2(leader.global_position.x, leader.global_position.z) + Vector2(1.5, 1.5)
+	var slot := 0
+	for k in npcs.keys():
+		if str(k).begins_with("F_") and is_instance_valid(npcs[k]):
+			slot += 1
+	_spawn_follower(sid, leader, at, mini(slot, 1))
 
 
 func _spawn_area_enemies() -> void:
@@ -382,11 +417,17 @@ func _process(delta: float) -> void:
 	sm.set_shader_parameter("cold", cold)
 	_update_roofs(delta)
 	_update_occluders(delta)
+	_nest_label_t -= delta
+	if _nest_label_t <= 0.0:
+		_nest_label_t = 0.5
+		_update_nest_labels()
+		_update_gate()
 	# noises fade
 	var now := Time.get_ticks_msec() / 1000.0
 	noises = noises.filter(func(n): return now - float(n[2]) < 1.5)
 	if Net.is_host():
 		_host_tick(delta)
+	_menu_danger_check(delta)
 	_update_music(false)
 
 
@@ -431,6 +472,8 @@ func _update_roofs(delta := 0.016) -> void:
 		var force: bool = float(r.get_meta("fade", 0.0)) < 0.0
 		# not gone: a faint ghost stays so you can still read the building
 		var target := ROOF_GHOST if under else 0.0
+		if r.has_meta("walls_view"):
+			_fade_walls_in_view(r, under, delta)
 		if is_equal_approx(a, target) and not force:
 			continue
 		a = move_toward(a, target, delta * 5.0)   # about 0.2 s
@@ -447,6 +490,43 @@ func _update_roofs(delta := 0.016) -> void:
 				g.transparency = a * WALL_GHOST
 
 
+## A building whose walls only fade when in the way (the barn): while you're
+## inside, a wall fades only if it stands between you and the camera; the
+## others and the floor stay solid.
+func _fade_walls_in_view(r: Node, under: bool, delta: float) -> void:
+	if not under and not r.get_meta("wv_on", false):
+		return   # outside: the occluder fade looks after the whole building
+	var settled := true
+	r.set_meta("wv_on", true)
+	var p := local_player.global_position + Vector3(0, 1.2, 0)
+	var cam := camera.global_position
+	var start := p + (cam - p).normalized() * 0.4
+	for g in r.get_meta("walls_view"):
+		if not is_instance_valid(g):
+			continue
+		var gi: GeometryInstance3D = g
+		var want := 0.0
+		if under and gi is VisualInstance3D:
+			var box: AABB = gi.global_transform * (gi as VisualInstance3D).get_aabb()
+			if box.grow(0.1).intersects_segment(start, cam):
+				# the wall's real triangles, not just its box (the box of a
+				# side wall reaches up into the gable and would fade too much)
+				want = ROOF_GHOST * WALL_GHOST
+				var mi := gi as MeshInstance3D
+				if mi and mi.mesh:
+					if not _tri_cache.has(mi.mesh):
+						_tri_cache[mi.mesh] = mi.mesh.generate_triangle_mesh()
+					var tm: TriangleMesh = _tri_cache[mi.mesh]
+					var inv := mi.global_transform.affine_inverse()
+					if tm and tm.intersect_segment(inv * start, inv * cam).is_empty():
+						want = 0.0
+		if not is_equal_approx(gi.transparency, want):
+			gi.transparency = move_toward(gi.transparency, want, delta * 5.0)
+			settled = false
+	if not under and settled:
+		r.set_meta("wv_on", false)
+
+
 # ------------------------------------------------------------------ occluders
 # Your character is never hidden behind something. Only what actually covers
 # the character on screen fades, and only part-way, so it stays readable:
@@ -460,6 +540,16 @@ const OCC_GHOST := 0.6           # 0 = solid, 1 = invisible (trees, vehicles, wa
 const OCC_GHOST_BUILDING := 0.88 # a whole building has layers (roof, walls, rooms)
 const OCC_GHOST_TREE := 0.92     # a canopy is many layers of leaves: fade it almost clear
 const OCC_HOLD := 0.35           # seconds a fade lingers, so it doesn't flicker
+# Trees are calmer: one only fades after it has covered you for a while
+# (walking past a trunk doesn't blink it), fades back in slowly, and never
+# fades while you're chopping it or standing right beside it.
+const OCC_TREE_DELAY := 1.5      # seconds a canopy must cover you before it fades
+const OCC_TREE_NEAR := 2.6       # a trunk this close and not between you and the camera stays solid
+const OCC_TREE_CHOP_MS := 4000   # a tree you swung at this recently stays solid
+const OCC_FADE := 4.0            # transparency per second, out of the way and back
+const OCC_FADE_TREE := 3.0       # a canopy clears a little slower...
+const OCC_FADE_BACK_TREE := 1.5  # ...and grows back in gently
+var _occ_cover := {}             # tree unit index -> seconds it has covered you
 var _occ_t := 0.0
 var _occ_units: Array = []       # {node, box, parts: [[MeshInstance3D, AABB, inverse xform, TriangleMesh]]}
 var _occ_area := ""
@@ -477,6 +567,7 @@ func _occluder_units() -> void:
 func _occluder_units_build() -> void:
 	_occ_units.clear()
 	_occ_faded.clear()
+	_occ_cover.clear()
 	_occ_area = area_id
 	_occ_root = area_node
 	if builder == null:
@@ -534,9 +625,11 @@ func _update_occluders(delta: float) -> void:
 		_occ_faded[k] = float(_occ_faded[k]) - delta
 	_occ_t -= delta
 	if _occ_t <= 0.0:
+		var step := 0.1 - _occ_t   # time since the last look
 		_occ_t = 0.1
 		var cam := camera.global_position
 		var p := local_player.global_position
+		var to_cam := Vector3(cam.x - p.x, 0, cam.z - p.z).normalized()
 		for i in _occ_units.size():
 			var u: Dictionary = _occ_units[i]
 			if not is_instance_valid(u["node"]):
@@ -555,14 +648,28 @@ func _update_occluders(delta: float) -> void:
 						if is_instance_valid(r):
 							r.set_meta("fade", -1.0)
 				continue
+			var is_tree: bool = u.get("tree", false)
+			if is_tree and _tree_stays_solid(u["node"], p, to_cam):
+				_occ_cover.erase(i)
+				if _occ_faded.has(i):
+					_occ_faded[i] = 0.0   # let it grow back in now
+				continue
 			var hit := _covers(u, p + Vector3(0, 1.15, 0), cam) or _covers(u, p + Vector3(0, 1.75, 0), cam)
-			if not hit and u.get("tree", false):
+			if not hit and is_tree:
 				# leaves come in loose clumps with gaps: also look just beside
 				# and above the character, so a canopy over them always clears
 				var side := camera.global_transform.basis.x * 0.7
 				hit = _covers(u, p + Vector3(0, 1.15, 0) + side, cam) or _covers(u, p + Vector3(0, 1.15, 0) - side, cam) \
 					or _covers(u, p + Vector3(0, 2.4, 0), cam)
-			if hit:
+			if is_tree:
+				# only a canopy that keeps covering you fades: not one you pass
+				if hit:
+					_occ_cover[i] = float(_occ_cover.get(i, 0.0)) + step
+					if float(_occ_cover[i]) >= OCC_TREE_DELAY or (_occ_faded.has(i) and float(_occ_faded[i]) > 0.0):
+						_occ_faded[i] = OCC_HOLD
+				else:
+					_occ_cover.erase(i)
+			elif hit:
 				_occ_faded[i] = OCC_HOLD
 	for k in _occ_faded.keys():
 		var u: Dictionary = _occ_units[k] if k < _occ_units.size() else {}
@@ -572,15 +679,33 @@ func _update_occluders(delta: float) -> void:
 			continue
 		var ghost := OCC_GHOST_BUILDING if not u["node"].get_meta("_roofs", []).is_empty() else (OCC_GHOST_TREE if u.get("tree", false) else OCC_GHOST)
 		var a := ghost if on else 0.0
+		var speed := OCC_FADE
+		if u.get("tree", false):
+			speed = OCC_FADE_TREE if on else OCC_FADE_BACK_TREE
 		var done := true
 		for pt in u["parts"]:
 			var m: MeshInstance3D = pt[0]
 			if is_instance_valid(m):
-				m.transparency = move_toward(m.transparency, a, delta * 4.0)
+				m.transparency = move_toward(m.transparency, a, delta * speed)
 				if not is_equal_approx(m.transparency, a):
 					done = false
 		if not on and done:
 			_occ_faded.erase(k)
+
+
+## A tree never fades while you're chopping it (swung at in the last few
+## seconds, or falling) or when its trunk is right beside you rather than
+## between you and the camera.
+func _tree_stays_solid(n: Node3D, p: Vector3, to_cam: Vector3) -> bool:
+	if n.get_meta("falling", false):
+		return true
+	if n.has_meta("chopped_ms") and Time.get_ticks_msec() - int(n.get_meta("chopped_ms")) < OCC_TREE_CHOP_MS:
+		return true
+	var d := Vector3(n.global_position.x - p.x, 0, n.global_position.z - p.z)
+	if d.length() < OCC_TREE_NEAR:
+		# beside or behind you: solid. Between you and the camera: may fade.
+		return d.length() < 0.01 or d.normalized().dot(to_cam) < 0.5
+	return false
 
 
 ## Does this unit's real geometry cross the line from a point on the
@@ -694,7 +819,9 @@ func _host_tick(delta: float) -> void:
 			for i in wave:
 				var a := a0 + randf_range(-0.5, 0.5)
 				var p := c + Vector3(cos(a), 0, sin(a)) * float(nr.get("radius", 44))
-				spawn_zombie(_weighted(nr.get("types", {"walker": 1})), p, true)
+				var rz := spawn_zombie(_weighted(nr.get("types", {"walker": 1})), p, true)
+				if rz:
+					rz.raid_spot = raid_spot_for(p)
 			hud.toast("The dead are at the walls!", "danger")
 			Audio.sfx("bell", -8)
 		_guard_t -= delta
@@ -707,6 +834,7 @@ func _host_tick(delta: float) -> void:
 			GameState.raid_fought = true
 			hud.banner("THE WALLS HELD", "The raid is broken. Rest while you can.", 5.0)
 			_update_gate()
+	_tick_leavers()
 
 
 func _weighted(table: Dictionary) -> String:
@@ -771,18 +899,26 @@ func _on_dusk_warning() -> void:
 		hud.banner("DUSK APPROACHES", "The bell tolls. Get everyone home before dark.", 6.0, true)
 		if wall_warn != "":
 			Narrator.say(wall_warn)
+	elif GameState.raid_tonight():
+		hud.banner("A HORDE IS COMING", "%s Repair the wall and man it before dark." % GameState.raid_reason(), 8.0, true)
 	elif wall_warn != "":
 		hud.banner("DUSK APPROACHES", wall_warn, 7.0, true)
 	else:
-		hud.banner("DUSK APPROACHES", "Close the gate. Man the walls.", 5.0)
+		hud.banner("DUSK APPROACHES", "The gate shuts at dark. The wall keeps the dead out.", 5.0)
+	if area_def.get("kind") != "homestead" and GameState.raid_tonight():
+		GameState.notify.emit("A horde is coming to the homestead tonight. %s" % GameState.raid_reason(), "danger")
 
 
 func _on_nightfall() -> void:
+	if Net.is_host():
+		GameState.flags.erase("gate_manual")
 	_update_gate()
 	_update_music(true)
 	if area_def.get("kind") == "homestead":
 		if Net.is_host():
 			_start_raid()
+		if not GameState.raid_tonight():
+			hud.toast("Night. The gate is shut and the homestead is safe.", "info")
 	else:
 		hud.banner("NIGHT HAS FALLEN", "You are far from home. They are faster in the dark.", 6.0, true)
 		if Net.is_host():
@@ -797,28 +933,46 @@ func _spawn_area_enemies_night_only() -> void:
 				spawn_zombie(s["enemy"], AreaBuilder._v3(s.get("pos", [0, 0])) + Vector3(cos(a), 0, sin(a)) * randf() * float(s.get("radius", 5)))
 
 
+## Only an announced horde night brings a raid; ordinary nights are quiet.
 func _start_raid() -> void:
-	if raid_active or area_def.get("kind") != "homestead":
+	if raid_active or area_def.get("kind") != "homestead" or not GameState.raid_tonight() or GameState.raid_fought:
 		return
 	raid_active = true
-	raid_remaining = int(round(GameState.raid_threat()))
+	raid_remaining = maxi(3, int(round(GameState.raid_threat())))
+	_raid_pressure = GameState.raid_pressure()
 	_raid_t = 8.0
 	_guard_t = 3.0
+	hud.banner("THE HORDE IS HERE", "Hold the wall until they break.", 6.0, true)
+	_update_gate()
 
 
 func _on_dawn(report: Dictionary) -> void:
-	_update_gate()
-	_update_music(true)
+	if Net.is_host():
+		GameState.flags.erase("gate_manual")
 	if raid_active:
 		raid_active = false
 		GameState.raid_fought = true
-	for z in get_tree().get_nodes_in_group("zombies"):
-		if z.raid and Net.is_host():
-			# the survivors of the raid shamble back into the woods
+	_update_gate()
+	_update_music(true)
+	if Net.is_host() and area_def.get("kind") == "homestead":
+		for z in get_tree().get_nodes_in_group("zombies"):
+			# the dead left over from the night shamble back into the woods
 			z.raid = false
+			z.leave_home(homestead_center())
 	hud.dawn_report(report)
 	if area_def.get("kind") == "homestead" and Net.is_host():
 		SaveSystem.autosave("dawn")
+
+
+## The gate shuts by itself at night and while a horde is at the wall, and
+## opens in the morning. A player can open or shut it by hand in between.
+func gate_should_close() -> bool:
+	if raid_active:
+		return true
+	var manual := int(GameState.flags.get("gate_manual", -1))
+	if manual >= 0:
+		return manual == 0
+	return GameState.is_night()
 
 
 func _update_gate() -> void:
@@ -827,13 +981,24 @@ func _update_gate() -> void:
 	var gate := builder.palisade.get_node_or_null("Gate")
 	if gate == null:
 		return
-	var closed := GameState.is_night() and GameState.wall_hp > 0.0
+	var closed := gate_should_close()
+	if is_instance_valid(builder.gate_switch):
+		builder.gate_switch.data["label"] = "Open the gate" if closed else "Close the gate"
+	var first := not gate.has_meta("closed")
+	if not first and bool(gate.get_meta("closed")) == closed:
+		return
+	gate.set_meta("closed", closed)
 	var shape: CollisionShape3D = gate.get_node("Shape")
 	shape.set_deferred("disabled", not closed)
 	for side in [-1, 1]:
 		var door: Node3D = gate.get_node("Door%d" % side)
-		var tw := create_tween()
-		tw.tween_property(door, "rotation:y", 0.0 if closed else deg_to_rad(80.0 * side), 1.2)
+		var want := 0.0 if closed else deg_to_rad(AreaBuilder.GATE_OPEN_DEG * side)
+		if first:
+			door.rotation.y = want
+		else:
+			create_tween().tween_property(door, "rotation:y", want, 1.2)
+	if not first and near_local(gate.global_position, 30.0):
+		Audio.sfx_at("hammer", gate.global_position, -8, self)
 
 
 func _on_buildings_changed() -> void:
@@ -845,17 +1010,20 @@ func _on_buildings_changed() -> void:
 		if builder.plots[id].get_meta("key", "") != key:
 			builder.plots[id].set_meta("key", key)
 			builder.refresh_plot(id)
-	var pkey := "%d/%s" % [GameState.building_level("palisade"), str(GameState.wall_hp <= 0.0)]
-	if get_meta("pal_key", "") != pkey:
-		set_meta("pal_key", pkey)
+	# the wall is rebuilt when a section's damage changes step; paths are
+	# rebaked only when a section is broken through or mended (or a new level)
+	var keys := AreaBuilder.wall_keys()
+	var pal: Node3D = builder.palisade
+	if not is_instance_valid(pal) or str(pal.get_meta("vkey", "")) != keys[0]:
+		var old_b := str(pal.get_meta("bkey", "")) if is_instance_valid(pal) else ""
 		builder.build_palisade()
 		_update_gate()
-		# paths follow the wall (and its breaches): rebake in the background
-		var nav := builder.nav
-		if nav.is_baking():
-			nav.bake_finished.connect(func(): nav.bake_navigation_mesh(true), CONNECT_ONE_SHOT)
-		else:
-			nav.bake_navigation_mesh(true)
+		if old_b != keys[1]:
+			var nav := builder.nav
+			if nav.is_baking():
+				nav.bake_finished.connect(func(): nav.bake_navigation_mesh(true), CONNECT_ONE_SHOT)
+			else:
+				nav.bake_navigation_mesh(true)
 	builder.update_wall_repair()
 
 
@@ -878,12 +1046,19 @@ func on_interact(it: Interactable, player: Player) -> void:
 		"plan_table":
 			show_menu(HomesteadMenu.new())
 		"wall_repair":
-			if GameState.stash_count("wood") <= 0:
-				hud.toast("No wood in the stash. Bring wood home to fix the wall.", "warn")
-			else:
-				GameState.req("repair_walls", [])
+			_repair_wall_at(it, player)
+		"gate":
+			if raid_active:
+				hud.toast("The dead are at the wall. The gate stays shut.", "warn")
+				return
+			var open_it := gate_should_close()
+			GameState.flags["gate_manual"] = 1 if open_it else 0
+			GameState.req("set_gate", [open_it])
+			_update_gate()
 		"stash":
 			show_menu(StashMenu.new())
+		"nest":
+			begin_burn_nest(it, player)
 		"bed":
 			_try_sleep()
 		"travel":
@@ -896,12 +1071,16 @@ func on_interact(it: Interactable, player: Player) -> void:
 				travel_to("homestead")
 		"rescue":
 			var sid: String = it.data.get("survivor", "")
+			var joins := GameState.followers_for(1).size() < GameState.MAX_EXPEDITION and area_id != "homestead"
 			GameState.req("rescue_survivor", [sid, area_id])
 			Audio.sfx("pickup", 0)
 			var sd := Content.get_entry("survivors", sid)
 			var tr: Dictionary = sd.get("trait", {})
-			show_menu(NoteView.new("[b]%s[/b]\n%s\n\n[color=#c9a45c]%s[/color]  %s" % [sd.get("name", sid), sd.get("bio", ""), tr.get("name", ""), tr.get("desc", "")],
-				[sd.get("bio", ""), Narrator.line("I thought nobody was left. I'll make for your homestead.")], sid, sd))
+			var party := "[color=#a8d888]Joins your party and follows you. Give them a job at the planning table.[/color]" if joins \
+				else "[color=#f0c070]Your party is full (%d with you): heads home to the homestead.[/color]" % GameState.MAX_EXPEDITION
+			var said := Narrator.line("I thought nobody was left. I'll stick with you.") if joins else Narrator.line("I thought nobody was left. I'll make for your homestead.")
+			show_menu(NoteView.new("[b]%s[/b]\n%s\n\n[color=#c9a45c]%s[/color]  %s\n\n%s" % [sd.get("name", sid), sd.get("bio", ""), tr.get("name", ""), tr.get("desc", ""), party],
+				[sd.get("bio", ""), said], sid, sd))
 			it.queue_free()
 			builder.interactables.erase(it.id)
 
@@ -1110,6 +1289,12 @@ func _set_nest_awake(it: Node3D, awake: bool) -> void:
 	if not is_instance_valid(it):
 		return
 	it.visible = awake
+	# awake nests are burned by holding interact next to them
+	if awake:
+		it.add_to_group("interactable")
+		(it as Interactable).radius = NEST_REACH
+	else:
+		it.remove_from_group("interactable")
 	for c in it.get_children():
 		if c is StaticBody3D:
 			c.collision_layer = 4 if awake else 0
@@ -1131,6 +1316,7 @@ func _wake_nests_if_due() -> void:
 			_set_nest_awake(it, true)
 			builder.nests[nid] = it
 	_dormant_nests.clear()
+	_update_nest_labels()
 
 
 ## The first time a nest is close, say what it is and what burning it does.
@@ -1144,8 +1330,55 @@ func _explain_nest_once() -> void:
 		if is_instance_valid(it) and it.global_position.distance_to(local_player.global_position) < 18.0:
 			GameState.flags["nest_explained"] = true
 			var dname: String = Content.get_entry("areas", area_id).get("name", "this district")
-			hud.banner("A NEST", "The dead gather here and more of them rise from it. Hit it until it burns. With every nest gone, %s is reclaimed: far fewer of the dead, and supplies sent home each dawn." % dname, 9.0)
+			hud.banner("A NEST", "The dead gather here and more of them rise from it. Stand next to it and hold %s to burn it. With every nest gone, %s is reclaimed: far fewer of the dead, and supplies sent home each dawn." % [Settings.prompt("interact"), dname], 9.0)
 			return
+
+
+const NEST_REACH := 3.6      # how close you stand to burn a nest
+const NEST_BURN_SECS := 5.0  # how long you hold interact to burn one
+
+
+## Start burning a nest: the player holds interact for NEST_BURN_SECS
+## (Player._tick_search cancels it if they let go, move or get hit).
+func begin_burn_nest(it: Interactable, player: Player) -> void:
+	player.begin_search(it, NEST_BURN_SECS, true)
+	play_fx("spark", it.global_position + Vector3(0, 0.6, 0), Vector3.UP, false)
+
+
+## The hold finished: the nest goes up in flames. The host owns nests, so
+## this goes through the same path as a hit (Net.damage_zombie).
+func finish_burn_nest(it: Interactable) -> void:
+	if not is_instance_valid(it):
+		return
+	var body_name := ""
+	for c in it.get_children():
+		if c is StaticBody3D:
+			body_name = c.name
+	if body_name == "":
+		return
+	Net.damage_zombie(body_name, 1.0e9, Vector3.UP, 0.0)
+	Settings.rumble(0.5, 0.5, 0.3)
+	if not Net.is_host():
+		# guests don't wait for the host to clear it from their own world
+		play_fx("burn", it.global_position, Vector3.UP, false)
+		for nid in builder.nests.keys():
+			if builder.nests[nid] == it:
+				builder.nests.erase(nid)
+		it.queue_free()
+
+
+## Nest labels name the button to hold on the device in use.
+func _update_nest_labels() -> void:
+	if builder == null:
+		return
+	var txt := "Nest: hold %s to burn" % Settings.prompt("interact")
+	for nid in builder.nests.keys():
+		var it: Node3D = builder.nests[nid]
+		if not is_instance_valid(it):
+			continue
+		for c in it.get_children():
+			if c is Label3D and (c as Label3D).text != txt:
+				(c as Label3D).text = txt
 
 
 func _damage_nest(body_name: String, amount: float) -> void:
@@ -1158,8 +1391,9 @@ func _damage_nest(body_name: String, amount: float) -> void:
 			continue
 		var hp := float(body.get_meta("hp")) - amount
 		body.set_meta("hp", hp)
-		hud.toast("Nest: %d%%" % int(max(0, hp) / float(body.get_meta("max_hp")) * 100), "info")
-		if hp <= 0:
+		if hp > 0:
+			hud.toast("Nest: %d%%. Hold %s next to it to burn it." % [int(hp / float(body.get_meta("max_hp")) * 100), Settings.prompt("interact")], "info")
+		else:
 			play_fx("burn", it.global_position, Vector3.UP, true)
 			GameState.destroy_nest(area_id, nid)
 			builder.nests.erase(nid)
@@ -1203,6 +1437,7 @@ func chop_tree(t: Node3D, power: float, who: Node3D) -> void:
 		return
 	var left := float(t.get_meta("chop_hp", TREE_CHOPS)) - power
 	t.set_meta("chop_hp", left)
+	t.set_meta("chopped_ms", Time.get_ticks_msec())   # the camera fade leaves it be
 	Audio.sfx_at("hit", t.global_position, -2, self)
 	play_fx("spark", t.global_position + Vector3(0, 1.0, 0), who.global_position - t.global_position, true)
 	make_noise(t.global_position, 12.0)
@@ -1382,6 +1617,125 @@ func near_palisade(pos: Vector3, dist: float) -> bool:
 	return AreaBuilder.palisade_dist(area_def["palisade"], Vector2(pos.x, pos.z)) < dist
 
 
+## Is the homestead wall standing in this area?
+func wall_up() -> bool:
+	return area_def.get("kind") == "homestead" and area_def.has("palisade") and GameState.building_level("palisade") > 0
+
+
+## Is this spot inside the wall's ring (the barn closes the open ends)?
+func inside_wall(pos: Vector3) -> bool:
+	if not area_def.has("palisade"):
+		return false
+	if _wall_poly_area != area_id:
+		_wall_poly_area = area_id
+		var line := AreaBuilder.palisade_line(area_def["palisade"])
+		if line.size() > 1 and line[0].distance_to(line[line.size() - 1]) < 0.01:
+			line.remove_at(line.size() - 1)
+		_wall_poly = line
+	return _wall_poly.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(pos.x, pos.z), _wall_poly)
+
+
+## Where one of the dead heading from `from` to `to` should walk now. The
+## ordinary dead never cross into the homestead; a horde gets in only through
+## an open gate or a stretch it broke through. INF: there is no way in.
+func route_point(from: Vector3, to: Vector3, raider: bool) -> Vector3:
+	if not wall_up():
+		return to
+	var fi := inside_wall(from)
+	if fi == inside_wall(to) or fi:
+		return to
+	if not raider:
+		return Vector3.INF
+	if not gate_should_close():
+		return to
+	var best := -1
+	var bd := INF
+	var f2 := Vector2(from.x, from.z)
+	for i in GameState.wall_section_count():
+		if GameState.wall_section_broken(i):
+			var d := f2.distance_to(GameState.wall_section_point(i)[0])
+			if d < bd:
+				bd = d
+				best = i
+	if best < 0:
+		return Vector3.INF
+	var p2: Vector2 = GameState.wall_section_point(best)[0]
+	var out := GameState.wall_section_outward(best)
+	if bd > 2.6:
+		return Vector3(p2.x + out.x * 2.0, from.y, p2.y + out.y * 2.0)   # to the mouth of the breach
+	return Vector3(p2.x - out.x * 3.0, from.y, p2.y - out.y * 3.0)       # and through it
+
+
+## Would this step carry one of the ordinary dead into the homestead?
+func blocks_entry(from: Vector3, to: Vector3, raider: bool) -> bool:
+	return not raider and wall_up() and not inside_wall(from) and inside_wall(to)
+
+
+## A spot just outside the wall for a raider to batter: one of the sections
+## nearest to where it came from.
+func raid_spot_for(p: Vector3) -> Vector3:
+	var n := GameState.wall_section_count()
+	if not wall_up() or n == 0:
+		return Vector3.INF
+	var cands: Array = []
+	for i in n:
+		cands.append([Vector2(p.x, p.z).distance_to(GameState.wall_section_point(i)[0]), i])
+	cands.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var sec: int = cands[randi() % mini(3, n)][1]
+	var at := GameState.wall_section_point(sec, randf_range(0.25, 0.75))
+	var p2: Vector2 = at[0]
+	var d2: Vector2 = at[1]
+	var out := Vector2(d2.y, -d2.x)
+	if (p2 - Vector2(homestead_center().x, homestead_center().z)).dot(out) < 0.0:
+		out = -out
+	return Vector3(p2.x + out.x * 1.3, 0.1, p2.y + out.y * 1.3)
+
+
+## A raider's blow on the wall wears the section it stands at. Only a horde
+## stronger than the defenses can break a section through.
+func damage_wall_near(pos: Vector3, dmg: float) -> void:
+	if not wall_up():
+		return
+	var pr := _raid_pressure if raid_active else 0.5
+	GameState.damage_wall_section(GameState.wall_section_at(Vector2(pos.x, pos.z)),
+		dmg / maxf(1.0, GameState.max_wall_hp() * 6.0) * pr, raid_active and pr > 1.0)
+
+
+## Mend the section this repair spot is on: wood from the player's backpack
+## first, then from the stash.
+func _repair_wall_at(it: Interactable, player: Player) -> void:
+	var sec := int(it.data.get("section", -1))
+	var need := GameState.wall_section_wood(sec)
+	if sec < 0 or need <= 0:
+		return
+	var pack: Dictionary = player.state().get("pack", {})
+	var carried := mini(need, int(pack.get("wood", 0)))
+	if carried + GameState.stash_count("wood") <= 0:
+		hud.toast("You need wood to repair the wall. Carry some, or keep some in the stash.", "warn")
+		return
+	if carried > 0:
+		pack["wood"] = int(pack["wood"]) - carried
+		if int(pack["wood"]) <= 0:
+			pack.erase("wood")
+		GameState.roster_changed.emit()
+	GameState.req("repair_wall_section", [sec, carried])
+	Audio.sfx("hammer", -4)
+
+
+## The dead left over from a horde walk off into the woods and are gone once
+## nobody can see them.
+func _tick_leavers() -> void:
+	for z in get_tree().get_nodes_in_group("zombies"):
+		if z.leave_to == Vector3.INF:
+			continue
+		var far := _nearest_player_dist(z.global_position) > 40.0 and not inside_wall(z.global_position)
+		if far or z.global_position.distance_to(z.leave_to) < 3.0:
+			npcs.erase(z.name)
+			Net.zombie_died(z.name, z.global_position)
+			z.remove_from_group("zombies")
+			z.queue_free()
+
+
 func homestead_center() -> Vector3:
 	if area_def.has("palisade"):
 		return AreaBuilder._v3(area_def["palisade"].get("center", [0, 0]))
@@ -1412,6 +1766,7 @@ func shake(amount: float) -> void:
 
 func damage_flash() -> void:
 	_damage_flash = 1.0
+	_menu_hit = true
 
 
 func hud_progress(frac: float, text: String) -> void:
@@ -1538,22 +1893,65 @@ func ui_blocking() -> bool:
 	return open_menu != null and is_instance_valid(open_menu)
 
 
+## The world keeps going behind in-game menus (clock, needs, raids), the same
+## in single player as in co-op. Only the pause menu and the death screen stop
+## time, and only in single player. A walker coming close, or getting hurt,
+## closes the menu so nobody is eaten while reading the backpack.
 func show_menu(m: Control) -> void:
 	if ui_blocking():
 		open_menu.queue_free()
 	open_menu = m
 	m.set("game", self)
 	menus.add_child(m)
-	if not Net.is_online():
-		get_tree().paused = true
+	get_tree().paused = not Net.is_online() and menu_pauses(m)
+	_menu_hit = false
+	_menu_danger_t = 0.0
 	m.tree_exited.connect(_on_menu_closed.bind(m))
+
+
+## Menus that stop the world in single player.
+func menu_pauses(m: Node) -> bool:
+	return m is PauseMenu or m is DeathScreen
+
+
+var _menu_hit := false   # the local player was hit (set by damage_flash)
+var _menu_danger_t := 0.0
+const MENU_DANGER_RANGE := 7.0
+
+
+## Called every frame while a menu is open and the world runs behind it.
+func _menu_danger_check(delta: float) -> void:
+	if not ui_blocking() or get_tree().paused or menu_pauses(open_menu):
+		return
+	var p := local_player
+	if p == null or not is_instance_valid(p) or p.dead:
+		return
+	_menu_danger_t -= delta
+	var hurt := _menu_hit
+	_menu_hit = false
+	if not hurt and _menu_danger_t > 0.0:
+		return
+	_menu_danger_t = 0.25
+	var near := false
+	if not hurt:
+		for z in get_tree().get_nodes_in_group("zombies"):
+			if is_instance_valid(z) and float(z.get("hp")) > 0.0 and z.global_position.distance_to(p.global_position) < MENU_DANGER_RANGE:
+				near = true
+				break
+	if hurt or near:
+		var m := open_menu
+		if m.has_method("close"):
+			m.close()
+		else:
+			m.queue_free()
+		GameState.notify.emit("You're under attack!" if hurt else "Something's coming!", "danger")
 
 
 func _on_menu_closed(m: Control) -> void:
 	if open_menu == m:
 		open_menu = null
-	if is_inside_tree() and not ui_blocking():
-		get_tree().paused = false
+	if is_inside_tree():
+		get_tree().paused = ui_blocking() and not Net.is_online() and menu_pauses(open_menu)
 
 
 func close_menus_for_test() -> void:

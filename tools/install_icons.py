@@ -6,7 +6,7 @@ raw_assets/game-icons (gitignored). Each icon is drawn white with a dark
 outline and soft shadow, so it reads on any background and can be tinted.
 Needs inkscape and Pillow:  python3 -I tools/install_icons.py
 """
-import os, subprocess, tempfile
+import os, subprocess, sys, tempfile
 from PIL import Image, ImageFilter, ImageChops
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +40,8 @@ ICONS = {
     "wood_axe": "lorc/wood-axe", "pitchfork": "delapouite/pitchfork", "revolver": "skoll/revolver",
     "hunting_rifle": "skoll/winchester-rifle", "shotgun": "sbed/shotgun", "crossbow": "carl-olsen/crossbow",
     "map": "lorc/compass", "craft": "lorc/anvil", "medicine": "sbed/medical-pack", "ammo": "lorc/bullets",
+    # craftable backpacks
+    "sturdy_pack": "lorc/knapsack", "hiking_pack": "delapouite/light-backpack", "frame_pack": "delapouite/backpack",
 }
 
 
@@ -56,9 +58,13 @@ def find(rel):
 
 
 def main():
+    # optional names on the command line: only (re)draw those icons
+    only = set(sys.argv[1:])
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name, rel in ICONS.items():
+            if only and name not in only:
+                continue
             raw = os.path.join(tmp, name + ".png")
             inner = int(SIZE * 0.84)
             subprocess.run(["inkscape", find(rel), "--export-type=png", f"--export-filename={raw}",

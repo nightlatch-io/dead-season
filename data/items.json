@@ -218,6 +218,60 @@
    "desc": "A family in front of the Wrenfield chapel. Someone wants this back.",
    "weight": 0.0,
    "color": "#c0b090"
+  },
+  {
+   "id": "sturdy_pack",
+   "name": "Sturdy Pack",
+   "category": "gear",
+   "desc": "Canvas and stitched straps. Wear it to carry more.",
+   "capacity": 4,
+   "weight": 1.0,
+   "color": "#7a6a4a",
+   "recipe": {
+    "needs": {
+     "cloth": 6,
+     "scrap": 2
+    },
+    "gives": 1,
+    "tier": 1
+   }
+  },
+  {
+   "id": "hiking_pack",
+   "name": "Hiking Pack",
+   "category": "gear",
+   "desc": "Padded straps and a hip belt. Wear it to carry a lot more.",
+   "capacity": 8,
+   "weight": 1.5,
+   "color": "#5a6a4a",
+   "recipe": {
+    "needs": {
+     "cloth": 10,
+     "scrap": 4,
+     "parts": 2
+    },
+    "gives": 1,
+    "tier": 1
+   }
+  },
+  {
+   "id": "frame_pack",
+   "name": "Frame Pack",
+   "category": "gear",
+   "desc": "A welded frame that puts the load on your hips. Carries the most.",
+   "capacity": 14,
+   "weight": 2.5,
+   "color": "#6a5a3a",
+   "recipe": {
+    "needs": {
+     "cloth": 12,
+     "scrap": 8,
+     "parts": 4,
+     "wood": 2
+    },
+    "gives": 1,
+    "tier": 2
+   }
   }
  ]
 }

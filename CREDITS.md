@@ -17,6 +17,17 @@ By Quaternius (quaternius.com), released under CC0 1.0 (public domain):
 From Poly Haven (polyhaven.com), CC0 1.0: ground, bark, plank, plaster, roof, stone,
 metal, asphalt and snow sets in `assets/textures/` (see `tools/install_textures.sh` for the list).
 
+From ambientCG (ambientcg.com), CC0 1.0, 1K JPG, fetched by `tools/ambientcg_fetch.sh`:
+- Grass 004 (`assets/textures/grass004/`): homestead meadow grass.
+- Ground 037 (`assets/textures/ground037/`): patchy turf mixed into the meadow.
+- Ground 003 (`assets/textures/ground003/`): weedy bare ground between the grass.
+
+## Photoscanned props (CC0)
+From Poly Haven (polyhaven.com), CC0 1.0, glTF with 1K textures, fetched by
+`tools/polyhaven_model_fetch.py` into `assets/models/ph/`: Barrel 03, Wooden Crate 02,
+Tree Stump 01, Old Tyre, Wooden Bucket 01, Compost Bags, Metal Jerrycan,
+Watering Can Metal 01 (homestead yard dressing).
+
 ## Music
 In `assets/music/`, levelled and trimmed with ffmpeg (no other changes):
 - "Darkness March" by Alexandr Zhelanov (opengameart.org/node/83150), CC BY 4.0. Title.

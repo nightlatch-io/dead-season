@@ -34,6 +34,7 @@ func _ready() -> void:
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(cards)
 	var btns: Array[Button] = []
+	var start_on: Button = null   # the "good first pick" gets focus first
 	for s in Content.list("survivors"):
 		if not s.get("starting", false):
 			continue
@@ -75,6 +76,8 @@ func _ready() -> void:
 		card.add_child(push)
 		var btn := UIKit.button("Begin as %s" % s.get("name", "").split(" ")[0], func(): _begin(sid), 280)
 		card.add_child(btn)
+		if s.get("recommended", false) and start_on == null:
+			start_on = btn
 		btns.append(btn)
 		cards.add_child(card)
 	var coop_row := HBoxContainer.new()
@@ -102,10 +105,13 @@ func _ready() -> void:
 	coop.focus_neighbor_bottom = coop.get_path_to(back)
 	back.focus_neighbor_top = back.get_path_to(coop)
 	choice_buttons = btns
-	if btns.size() > 0:
+	if start_on:
+		start_on.grab_focus.call_deferred()
+	elif btns.size() > 0:
 		btns[0].grab_focus.call_deferred()
 	else:
 		UIKit.focus_first(cards)
+	UIKit.trap_focus(self)
 
 
 func _exit_tree() -> void:
@@ -118,5 +124,6 @@ func _begin(sid: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		Audio.ui("ui_back")
 		queue_free()
 		get_viewport().set_input_as_handled()

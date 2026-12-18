@@ -107,14 +107,28 @@ static func ground(palette: String) -> ShaderMaterial:
 		# every district gets its own ground: farm grass and tilled earth at home,
 		# gravel shoulders on the highway, cracked concrete in town, leaf litter on the hill
 		# grass2 is a second grass mixed in broad patches so fields are not one photo
-		var sets := {"grass": "leafy_grass", "grass2": "sparse_grass", "dirt": "raked_dirt", "mud": "muddy_tracks", "stone": "stony_dirt_path", "snow": "snow_02"}
+		# farm: a real meadow grass (ambientCG Grass004) with weedy, patchy turf
+		# (Ground037) in broad stretches, clover-and-dirt bare ground (Ground003)
+		# and plain trodden earth on the paths
+		var sets := {"grass": "grass004", "grass2": "ground037", "dirt": "ground003", "mud": "muddy_tracks", "stone": "stony_dirt_path",
+			"snow": "snow_02", "path": "dirt"}
+		var scale := 0.26
+		var tint := 0.32
 		match palette:
 			"town":
-				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "dirt", "mud": "concrete_moss", "stone": "rubble", "snow": "snow_02"}
+				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "dirt", "mud": "concrete_moss", "stone": "rubble", "snow": "snow_02", "path": "dirt"}
+				scale = 0.22
+				tint = 0.3
 			"hill":
-				sets = {"grass": "forest_ground_04", "grass2": "forest_leaves_02", "dirt": "brown_mud_leaves_01", "mud": "leaves_forest_ground", "stone": "lichen_rock", "snow": "snow_02"}
+				sets = {"grass": "forest_ground_04", "grass2": "forest_leaves_02", "dirt": "brown_mud_leaves_01", "mud": "leaves_forest_ground", "stone": "lichen_rock", "snow": "snow_02", "path": "brown_mud_leaves_01"}
+				scale = 0.22
+				tint = 0.3
 			"roadside":
-				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "stony_dirt_path", "mud": "brown_mud", "stone": "gravel_road", "snow": "snow_02"}
+				sets = {"grass": "sparse_grass", "grass2": "leafy_grass", "dirt": "stony_dirt_path", "mud": "brown_mud", "stone": "gravel_road", "snow": "snow_02", "path": "stony_dirt_path"}
+				scale = 0.22
+				tint = 0.3
+		m.set_shader_parameter("tex_scale", scale)
+		m.set_shader_parameter("tex_tint", tint)
 		m.set_shader_parameter("use_tex", true)
 		m.set_shader_parameter("use_grass2", true)
 		for k in sets:
@@ -135,10 +149,22 @@ static func ground(palette: String) -> ShaderMaterial:
 			m.set_shader_parameter("dirt", Color(0.36, 0.32, 0.26))
 			m.set_shader_parameter("grass_amount", 0.6)
 		_:
-			m.set_shader_parameter("grass", Color(0.24, 0.36, 0.14))
-			m.set_shader_parameter("dirt", Color(0.3, 0.22, 0.15))
-			m.set_shader_parameter("grass_amount", 0.72)
+			m.set_shader_parameter("grass", Color(0.25, 0.34, 0.15))
+			m.set_shader_parameter("dirt", Color(0.33, 0.26, 0.19))
+			m.set_shader_parameter("dry", Color(0.38, 0.35, 0.24))
+			m.set_shader_parameter("grass_amount", 0.8)
+			m.set_shader_parameter("dry_amount", 0.3)
 	return m
+
+
+## Hands a ground material its wear mask (see AreaBuilder._build_wear): an
+## L8 texture over `rect` (world x/z metres) that marks trodden earth.
+static func set_wear(m: ShaderMaterial, mask: Texture2D, rect: Rect2) -> void:
+	if m == null or mask == null or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	m.set_shader_parameter("use_wear", true)
+	m.set_shader_parameter("wear_tex", mask)
+	m.set_shader_parameter("wear_rect", Vector4(rect.position.x, rect.position.y, 1.0 / rect.size.x, 1.0 / rect.size.y))
 
 
 ## Flat man-made ground (shaders/surface.gdshader): roads, shoulders,
@@ -149,7 +175,7 @@ const SURF := {
 	"asphalt": [0, "worn_asphalt", Color(0.19, 0.19, 0.19), 0.18, 0.15, 1.5, 0.55, 0.35],
 	"asphalt_town": [0, "road_damaged", Color(0.17, 0.17, 0.17), 0.16, 0.2, 1.5, 0.45, 0.2],
 	"asphalt_lot": [0, "asphalt_03", Color(0.21, 0.21, 0.2), 0.2, 0.1, 1.5, 0.7, 0.35],
-	"dirt_road": [6, "grass_path_2", Color(0.3, 0.26, 0.2), 0.16, 0.45, 1.5, 0.5, 0.5],
+	"dirt_road": [6, "dirt", Color(0.31, 0.25, 0.19), 0.2, 0.35, 1.5, 0.5, 0.5],
 	"gravel": [1, "grass_path_2", Color(0.3, 0.28, 0.25), 0.22, 0.7, 1.5, 0.5, 0.6],
 	"sidewalk": [2, "cracked_concrete", Color(0.42, 0.4, 0.37), 0.3, 0.3, 1.5, 0.35, 0.15],
 	"concrete": [3, "cracked_concrete", Color(0.4, 0.38, 0.35), 0.25, 0.3, 4.0, 0.5, 0.25],

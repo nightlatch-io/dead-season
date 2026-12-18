@@ -638,8 +638,16 @@ func pack_weight() -> float:
 	return w
 
 
+## How much you can carry: your own knack for packing plus the backpack you
+## wear (GameState.carry_capacity).
 func pack_capacity() -> float:
-	return PACK_BASE + 3.0 * float(sdef.get("skills", {}).get("scavenging", 2))
+	return GameState.carry_capacity(survivor_id)
+
+
+## The backpack you wear, by name ("Old Bag" before you've made one).
+func pack_name() -> String:
+	var b := GameState.backpack_of(survivor_id)
+	return Content.item_name(b) if b != "" else "Old Bag"
 
 
 func add_to_pack(item: String, count: int) -> int:
@@ -672,6 +680,14 @@ func use_item(item: String) -> bool:
 	if int(pack.get(item, 0)) <= 0:
 		return false
 	var def := Content.item(item)
+	if def.has("capacity"):
+		# a backpack: put it on (the one you wore goes into the pack)
+		if GameState.wear_backpack(survivor_id, item):
+			GameState.notify.emit("Wearing the %s: you can carry %s." % [def.get("name", item), GameState.weight_text(pack_capacity())], "item")
+			if not Net.is_host():
+				GameState.req("push_survivor", [survivor_id, s])
+			return true
+		return false
 	if not def.get("category") in ["food", "drink", "medical"]:
 		return false
 	pack[item] = int(pack[item]) - 1
@@ -744,28 +760,47 @@ func consume_best(need: String) -> bool:
 
 # ================================================================== searching containers
 
-func begin_search(it: Interactable, seconds: float) -> void:
+func begin_search(it: Interactable, seconds: float, hold := false) -> void:
 	searching = it
 	searching_t = 0.0
 	set_meta("search_len", seconds)
-	rig.gesture("Chest_Open" if seconds > 1.2 else "Interact", seconds, true)
+	set_meta("search_hold", hold)
+	set_meta("search_fx", 0.0)
+	rig.gesture("Interact" if hold or seconds <= 1.2 else "Chest_Open", seconds, true)
 	game.make_noise(global_position, 3.0)
 
 
 func _tick_search(delta: float) -> void:
+	var hold: bool = get_meta("search_hold", false)
+	if hold:
+		# burning a nest: keep holding interact and stay put
+		var mv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		if not Input.is_action_pressed("interact") or mv.length() > 0.5 or searching == null or not is_instance_valid(searching) \
+				or global_position.distance_to(searching.global_position) > searching.radius + 0.5:
+			_cancel_search()
+			return
+		var fx := float(get_meta("search_fx", 0.0)) - delta
+		if fx <= 0.0:
+			fx = 0.45
+			game.play_fx("spark", searching.global_position + Vector3(randf_range(-0.8, 0.8), 0.5, randf_range(-0.8, 0.8)), Vector3.UP, true)
+		set_meta("search_fx", fx)
 	searching_t += delta
 	var length := float(get_meta("search_len", 2.0))
-	game.hud_progress(searching_t / length, "Searching...")
+	game.hud_progress(searching_t / length, "Burning the nest... keep holding" if hold else "Searching...")
 	if searching_t >= length:
 		var it := searching
 		_cancel_search()
 		if it and is_instance_valid(it):
-			Net.request_loot(it.id)
+			if hold:
+				game.finish_burn_nest(it)
+			else:
+				Net.request_loot(it.id)
 
 
 func _cancel_search() -> void:
 	searching_t = -1.0
 	searching = null
+	set_meta("search_hold", false)
 	game.hud_progress(-1.0, "")
 
 

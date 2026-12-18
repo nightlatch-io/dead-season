@@ -7,6 +7,7 @@ var lan_list: VBoxContainer
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var status: Label
+var join_btn: Button
 
 
 func _init() -> void:
@@ -43,7 +44,8 @@ func _ready() -> void:
 	port_edit.text = str(Net.DEFAULT_PORT)
 	port_edit.custom_minimum_size = Vector2(120, 44)
 	hb.add_child(port_edit)
-	hb.add_child(UIKit.button("Join", func(): _join(ip_edit.text.strip_edges(), int(port_edit.text)), 160))
+	join_btn = UIKit.button("Join", func(): _join(ip_edit.text.strip_edges(), int(port_edit.text)), 160)
+	hb.add_child(join_btn)
 	vb.add_child(hb)
 	var nl := HBoxContainer.new()
 	nl.add_child(UIKit.label("Your name:", 20))
@@ -62,6 +64,10 @@ func _ready() -> void:
 	Net.lan_games_changed.connect(_fill)
 	Net.join_failed.connect(func(r): status.text = r)
 	_fill()
+	# start on the first game found, else on Join (the address is filled in)
+	if get_viewport().gui_get_focus_owner() == null or not is_ancestor_of(get_viewport().gui_get_focus_owner()):
+		join_btn.grab_focus.call_deferred()
+	UIKit.trap_focus(self)
 
 
 func _fill() -> void:
@@ -74,8 +80,13 @@ func _fill() -> void:
 			func(): _join(str(g["ip"]), int(g.get("port", Net.DEFAULT_PORT))), 840)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		lan_list.add_child(b)
-	if lan_list.get_child_count() > 0 and not get_viewport().gui_get_focus_owner():
-		UIKit.focus_first(lan_list)
+	# a list refresh must not drop the controller: keep focus inside the panel
+	var f := get_viewport().gui_get_focus_owner()
+	if f == null or not is_ancestor_of(f) or lan_list.is_ancestor_of(f):
+		if lan_list.get_children().any(func(c): return c is Button and not c.is_queued_for_deletion()):
+			UIKit.focus_first(lan_list)
+		elif join_btn:
+			join_btn.grab_focus.call_deferred()
 
 
 func _join(ip: String, port: int) -> void:

@@ -7,7 +7,7 @@ Frames are 9-slice textures; UIKit sets the margins listed in MARGINS below.
 Look: dark slate-blue plates with a brass trim, a crisp black outline on the
 outside, a thin light bevel inside, riveted corner brackets and a faint grain.
 """
-import json, math, os, random
+import json, math, os, random, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -217,9 +217,99 @@ def disc(name, size, col_in, col_out):
     img.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, name + ".png"))
 
 
+def diamond(d, cx, cy, rx, ry, fill, hi=None):
+    """A small brass lozenge with a black outline (scroll bar finials)."""
+    d.polygon([(cx, cy - ry - S), (cx + rx + S, cy), (cx, cy + ry + S), (cx - rx - S, cy)], fill=INK)
+    d.polygon([(cx, cy - ry), (cx + rx, cy), (cx, cy + ry), (cx - rx, cy)], fill=rgba(fill))
+    if hi:
+        d.polygon([(cx, cy - ry * 0.7), (cx - rx * 0.6, cy), (cx, cy + ry * 0.1)], fill=rgba(hi))
+
+
+def scroll_parts():
+    """Thin ornate scroll bar: a narrow recessed slot with brass rails and a
+    lozenge finial at each end, and a turned-brass thumb with pointed caps and
+    a knurled middle (the middle tiles, so the knurl keeps its pitch)."""
+    # track: 16 x 64, 9-slice margins 7 (sides) / 12 (ends)
+    w, h = 16, 64
+    W, H = w * S, h * S
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx = W / 2
+    top, bot = 9 * S, H - 9 * S
+    # outline, brass rails, dark recess
+    d.rounded_rectangle([cx - 4 * S, top, cx + 4 * S, bot], 3 * S, fill=INK)
+    rails = vgrad(W, H, BRASS, BRASS_LO)
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).rounded_rectangle([cx - 3 * S, top + S, cx + 3 * S, bot - S], 2 * S, fill=255)
+    img.paste(rails, (0, 0), m)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([cx - 2 * S, top + 2 * S, cx + 2 * S, bot - 2 * S], S, fill=(14, 16, 20, 255))
+    d.line([(cx - 1.4 * S, top + 3 * S), (cx - 1.4 * S, bot - 3 * S)], fill=(0, 0, 0, 160), width=S)
+    # finials
+    diamond(d, cx, 5 * S, 3.2 * S, 4 * S, BRASS, BRASS_HI)
+    diamond(d, cx, H - 5 * S, 3.2 * S, 4 * S, BRASS, BRASS_HI)
+    img = img.resize((w, h), Image.LANCZOS)
+    img.save(os.path.join(OUT, "scroll_track.png"))
+    MARGINS["scroll_track"] = [7, 12]
+
+    # thumb: 16 x 48, margins 7 (sides) / 10 (ends); middle 28 px tiles with a 4 px knurl
+    def thumb(name, hi_boost):
+        w, h = 16, 48
+        W, H = w * S, h * S
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        if hi_boost:
+            gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            ImageDraw.Draw(gl).rounded_rectangle([2 * S, 3 * S, W - 2 * S, H - 3 * S], 4 * S, fill=(255, 196, 92, 150))
+            img = Image.alpha_composite(img, gl.filter(ImageFilter.GaussianBlur(2 * S)))
+        cx = W / 2
+        hw = 4.5 * S
+        # pointed caps + body outline
+        out = [(cx, 0.5 * S), (cx + hw + S, 7 * S), (cx + hw + S, H - 7 * S), (cx, H - 0.5 * S), (cx - hw - S, H - 7 * S), (cx - hw - S, 7 * S)]
+        ImageDraw.Draw(img).polygon(out, fill=INK)
+        # turned brass: light on the left, dark on the right
+        body = Image.new("RGBA", (W, H))
+        bd = ImageDraw.Draw(body)
+        lo = BRASS_LO
+        hi = tuple(min(255, c + 30) for c in BRASS_HI) if hi_boost else BRASS_HI
+        mid = tuple(min(255, c + 24) for c in BRASS) if hi_boost else BRASS
+        for x in range(W):
+            t = (x - (cx - hw)) / (2 * hw)
+            t = max(0.0, min(1.0, t))
+            if t < 0.3:
+                c = tuple(int(mid[i] + (hi[i] - mid[i]) * (t / 0.3)) for i in range(3))
+            else:
+                c = tuple(int(hi[i] + (lo[i] - hi[i]) * ((t - 0.3) / 0.7)) for i in range(3))
+            bd.line([(x, 0), (x, H)], fill=c + (255,))
+        inner = [(cx, 2 * S), (cx + hw, 7.5 * S), (cx + hw, H - 7.5 * S), (cx, H - 2 * S), (cx - hw, H - 7.5 * S), (cx - hw, 7.5 * S)]
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).polygon(inner, fill=255)
+        img.paste(body, (0, 0), m)
+        d = ImageDraw.Draw(img)
+        # collars where the caps meet the body
+        for y in (10 * S, H - 10 * S):
+            d.line([(cx - hw, y), (cx + hw, y)], fill=INK, width=S)
+        # knurl: a dark and a light line every 4 px through the tiled middle
+        for k in range(7):
+            y = 10 * S + (k * 4 + 2) * S
+            d.line([(cx - hw + S, y), (cx + hw - S, y)], fill=(60, 40, 18, 150), width=S)
+            d.line([(cx - hw + S, y + S), (cx + hw - S, y + S)], fill=(255, 236, 190, 90), width=S)
+        img = img.resize((w, h), Image.LANCZOS)
+        img.save(os.path.join(OUT, name + ".png"))
+        MARGINS[name] = [7, 10]
+
+    thumb("scroll_thumb", False)
+    thumb("scroll_thumb_hi", True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     random.seed(4)
+    if "scroll" in sys.argv[1:]:
+        # only the scroll bar parts (leaves every other picture as it is)
+        scroll_parts()
+        print("scroll bar art written")
+        return
+    scroll_parts()
     # panels: big menu windows and small HUD plates
     frame("panel", 128, 128, 34, SLATE_HI, SLATE, radius=12, seed=2)
     frame("plate", 64, 64, 18, (36, 42, 52), (22, 26, 33), radius=8, outline=2, trim_w=2, brackets=False, alpha=225, seed=3)

@@ -14,6 +14,7 @@ signal weather_changed(weather: String)
 signal stash_changed
 signal roster_changed
 signal buildings_changed
+signal wall_changed               # a wall section took damage or was repaired
 signal quest_updated(quest_id: String, text: String)
 signal notify(text: String, kind: String)
 signal state_loaded
@@ -23,7 +24,7 @@ const SAVE_VERSION := 1
 const ALLOWED_REQUESTS := ["start_build", "deposit_pack", "take_from_stash", "assign_job", "repair_walls",
 	"push_survivor", "mark_container_looted", "destroy_nest", "rescue_survivor", "register_kill",
 	"visit_area", "consume_from_stash", "claim_survivor", "craft",
-	"give_item", "take_from_survivor", "set_survivor_weapon"]
+	"give_item", "take_from_survivor", "set_survivor_weapon", "repair_wall_section", "set_gate"]
 
 var active := false               # a game is running
 var day := 1
@@ -39,7 +40,14 @@ var areas: Dictionary = {}        # area id -> {visited, reclaimed, looted:{}, n
 var flags: Dictionary = {}
 var clock_frozen := false         # the tutorial stops the day while it runs
 var stats := {"kills": 0, "nights": 0, "deaths": 0, "items_found": 0}
-var wall_hp := 0.0
+## The wall is tracked per section (wall_dmg: 0 intact .. 1 broken through).
+## wall_hp stays as the total for older code and older saves.
+var wall_dmg: Array = []
+var wall_hp: float:
+	get:
+		return _wall_hp_total()
+	set(v):
+		_set_wall_hp_total(v)
 var current_area := "homestead"
 var players: Dictionary = {}      # peer id -> survivor id
 var last_report: Dictionary = {}
@@ -80,6 +88,7 @@ func new_game(start_survivor: String) -> void:
 	flags.clear()
 	stats = {"kills": 0, "nights": 0, "deaths": 0, "items_found": 0}
 	wall_hp = max_wall_hp()
+	flags["next_raid_day"] = FIRST_RAID_DAY
 	current_area = "homestead"
 	weather = "clear"
 	players = {1: start_survivor if roster.has(start_survivor) else roster.keys()[0]}
@@ -88,6 +97,7 @@ func new_game(start_survivor: String) -> void:
 	_warned_dusk = false
 	active = true
 	visit_area("homestead")
+	_check_unlocks(true)
 	state_loaded.emit()
 
 
@@ -382,9 +392,82 @@ func can_afford(cost: Dictionary) -> bool:
 	return true
 
 
+## Is this building offered at the planning table yet? Buildings open up one
+## step at a time ("unlock" in buildings.json: {"building": id, "level": n}
+## and/or {"quest": id}, or a list of those that must all hold). One already
+## built past its starting level, or going up right now, always stays.
+func building_unlocked(id: String) -> bool:
+	var def := building_def(id)
+	if def.is_empty():
+		return false
+	var b: Dictionary = buildings.get(id, {})
+	if int(b.get("level", 0)) > int(def.get("start_level", 0)) or int(b.get("target", 0)) > int(b.get("level", 0)):
+		return true
+	return unlock_met(def.get("unlock", {}))
+
+
+func unlock_met(u: Variant) -> bool:
+	if u is Array:
+		for x in u:
+			if not unlock_met(x):
+				return false
+		return true
+	if not (u is Dictionary) or u.is_empty():
+		return true
+	if u.has("building") and building_level(str(u["building"])) < int(u.get("level", 1)):
+		return false
+	if u.has("quest"):
+		var qid := str(u["quest"])
+		# a quest a mod removed must never lock a building for good
+		if not Content.get_entry("quests", qid).is_empty() and str(quests.get(qid, {}).get("state", "")) != "done":
+			return false
+	return true
+
+
+## What opens a building up, in plain words: "Build the Timber Wall".
+func unlock_text(id: String) -> String:
+	var u: Variant = building_def(id).get("unlock", {})
+	var parts := []
+	for c in (u if u is Array else [u]):
+		if not (c is Dictionary):
+			continue
+		if c.has("building"):
+			var bid := str(c["building"])
+			var lv := int(c.get("level", 1))
+			var nm: String = building_level_def(bid, lv).get("name", building_def(bid).get("name", bid))
+			parts.append(("Build the %s" if building_level(bid) < 1 else "Upgrade to the %s") % nm)
+		if c.has("quest"):
+			parts.append("Finish \"%s\"" % Content.get_entry("quests", str(c["quest"])).get("title", c["quest"]))
+	return " and ".join(parts) if not parts.is_empty() else "Coming soon"
+
+
+## Note buildings that have just opened up and say so on the HUD (silent at
+## the start of a game and when loading, so old saves don't flood the screen).
+func _check_unlocks(silent := false) -> void:
+	var known: Array = flags.get("unlocked_buildings", [])
+	var opened := []
+	for b in Content.list("buildings"):
+		var id: String = b["id"]
+		if not known.has(id) and building_unlocked(id):
+			known.append(id)
+			opened.append(id)
+	flags["unlocked_buildings"] = known
+	if silent or opened.is_empty():
+		return
+	for id in opened:
+		var nm: String = building_def(id).get("name", id)
+		notify.emit("New building: %s. Plan it at the planning table." % nm, "quest")
+		Net.broadcast_event("building_unlocked", {"id": id})
+	buildings_changed.emit()
+	mark_dirty()
+
+
 func start_build(id: String) -> bool:
 	var b: Dictionary = buildings.get(id, {})
 	if b.is_empty() or b["target"] > b["level"]:
+		return false
+	if not building_unlocked(id):
+		notify.emit("That can't be built yet.", "warn")
 		return false
 	var next := int(b["level"]) + 1
 	var def := building_level_def(id, next)
@@ -408,39 +491,343 @@ func start_build(id: String) -> bool:
 	return true
 
 
-func repair_walls() -> bool:
-	var missing := max_wall_hp() - wall_hp
-	if missing <= 1.0:
-		return false
-	var wood_needed := int(ceil(missing / 60.0))
-	var have := stash_count("wood")
-	if have <= 0:
-		notify.emit("Need wood in the stash to repair the wall.", "warn")
-		return false
-	var use := mini(have, wood_needed)
-	remove_from_stash("wood", use)
-	wall_hp = min(max_wall_hp(), wall_hp + use * 60.0)
-	notify.emit("Wall repaired (used %d wood)." % use if wall_hp >= max_wall_hp() - 1.0
-		else "Wall partly repaired (used %d wood). Bring more wood to finish." % use, "build")
-	buildings_changed.emit()
-	mark_dirty()
-	return true
+# =================================================================== wall sections
+# The wall is split into sections of about 12 m (the gate is left out). Each
+# keeps its own damage, 0 (whole) to 1 (broken through), so the player can see
+# which part is hurt and has to walk there to mend it.
+
+const WALL_SECTION_LEN := 12.0
+var _wsec: Array = []                       # [[from, to], ...] distances along the wall line
+var _wsec_line := PackedVector2Array()
+var _wsec_cum := PackedFloat32Array()
 
 
-func damage_walls(amount: float) -> void:
-	if max_wall_hp() <= 0:
+func _wall_cfg() -> Dictionary:
+	return Content.get_entry("areas", "homestead").get("palisade", {})
+
+
+## The wall's sections: [from, to] distances along its line, gate left out.
+func wall_sections() -> Array:
+	if _wsec.is_empty():
+		var cfg := _wall_cfg()
+		if cfg.is_empty():
+			return _wsec
+		var line := AreaBuilder.palisade_line(cfg)
+		if line.size() < 2:
+			return _wsec
+		_wsec_line = line
+		_wsec_cum = AreaBuilder._line_cum(line)
+		var total: float = _wsec_cum[_wsec_cum.size() - 1]
+		var gw := float(cfg.get("gate_width", 7))
+		var gs := AreaBuilder._line_project(line, _wsec_cum, AreaBuilder.palisade_gate(cfg))
+		for r in [[0.0, gs - gw / 2.0], [gs + gw / 2.0, total]]:
+			var a: float = maxf(0.0, float(r[0]))
+			var b: float = minf(total, float(r[1]))
+			if b - a < 1.0:
+				continue
+			var n := maxi(1, roundi((b - a) / WALL_SECTION_LEN))
+			for k in n:
+				_wsec.append([lerpf(a, b, float(k) / n), lerpf(a, b, float(k + 1) / n)])
+	return _wsec
+
+
+func wall_section_count() -> int:
+	return wall_sections().size()
+
+
+## Damage per section, kept the same length as the sections.
+func _wdmg() -> Array:
+	var n := wall_sections().size()
+	if wall_dmg.size() != n:
+		var old := wall_dmg.duplicate()
+		wall_dmg.resize(n)
+		for i in n:
+			wall_dmg[i] = clampf(float(old[i]), 0.0, 1.0) if i < old.size() and old[i] != null else 0.0
+	return wall_dmg
+
+
+func _wall_hp_total() -> float:
+	var m := max_wall_hp()
+	var d := _wdmg()
+	if m <= 0.0 or d.is_empty():
+		return m
+	var sum := 0.0
+	for f in d:
+		sum += float(f)
+	return m * (1.0 - sum / d.size())
+
+
+## Setting the total (older code and older saves) spreads the damage over a
+## few sections; 0 knocks a few sections flat, like the old breach did.
+func _set_wall_hp_total(v: float) -> void:
+	var d := _wdmg()
+	for i in d.size():
+		d[i] = 0.0
+	var m := max_wall_hp()
+	var n := d.size()
+	if m <= 0.0 or n == 0 or v >= m - 0.5:
 		return
-	var was := wall_hp
-	wall_hp = max(0.0, wall_hp - amount)
-	if was > 0.0 and wall_hp <= 0.0:
-		notify.emit("The wall has been breached!", "danger")
-		Narrator.say("The wall has been breached!")
+	if v <= 0.0:
+		var k4 := mini(4, n)
+		for k in k4:
+			d[int(float(k * n) / k4)] = 1.0
+		return
+	var missing := (1.0 - v / m) * n          # in whole sections
+	var spread := clampi(ceili(missing / 0.8), 1, n)
+	for k in spread:
+		d[int(float(k * n) / spread)] = minf(0.9, missing / spread)
+
+
+func wall_section_frac(i: int) -> float:
+	var d := _wdmg()
+	return float(d[i]) if i >= 0 and i < d.size() else 0.0
+
+
+func wall_section_broken(i: int) -> bool:
+	return max_wall_hp() > 0.0 and wall_section_frac(i) >= 1.0
+
+
+func wall_damaged_sections() -> Array:
+	var out: Array = []
+	if max_wall_hp() <= 0.0:
+		return out
+	for i in wall_section_count():
+		if wall_section_frac(i) >= 0.02:
+			out.append(i)
+	return out
+
+
+## The section nearest to a ground point (x, z); -1 without a wall line.
+func wall_section_at(p: Vector2) -> int:
+	var secs := wall_sections()
+	if secs.is_empty():
+		return -1
+	var s := AreaBuilder._line_project(_wsec_line, _wsec_cum, p)
+	var best := 0
+	var bd := INF
+	for i in secs.size():
+		var a: float = secs[i][0]
+		var b: float = secs[i][1]
+		if s >= a and s <= b:
+			return i
+		var dd := minf(absf(s - a), absf(s - b))
+		if dd < bd:
+			bd = dd
+			best = i
+	return best
+
+
+## [point, direction] on the wall line at share t (0..1) of section i.
+func wall_section_point(i: int, t := 0.5) -> Array:
+	var secs := wall_sections()
+	if i < 0 or i >= secs.size():
+		return [Vector2.ZERO, Vector2.RIGHT]
+	return AreaBuilder._line_at(_wsec_line, _wsec_cum, lerpf(float(secs[i][0]), float(secs[i][1]), t))
+
+
+## Unit vector on the ground pointing out of the homestead at section i.
+func wall_section_outward(i: int) -> Vector2:
+	var at := wall_section_point(i)
+	var p: Vector2 = at[0]
+	var dir: Vector2 = at[1]
+	var out := Vector2(dir.y, -dir.x)
+	if (p - AreaBuilder._v2(_wall_cfg().get("center", [0, 0]))).dot(out) < 0.0:
+		out = -out
+	return out
+
+
+## For the minimap: each straight piece of each wall section, in homestead
+## world (x, z), with its damage (0 = whole, 1 = broken through).
+## [] while the wall isn't built.
+func wall_segments_damage() -> Array:
+	var out: Array = []
+	var secs := wall_sections()
+	if secs.is_empty() or building_level("palisade") <= 0:
+		return out
+	var d := _wdmg()
+	for i in secs.size():
+		var a: float = secs[i][0]
+		var b: float = secs[i][1]
+		for k in _wsec_line.size() - 1:
+			var u := maxf(a, _wsec_cum[k])
+			var v := minf(b, _wsec_cum[k + 1])
+			if v - u < 0.01:
+				continue
+			var dir := (_wsec_line[k + 1] - _wsec_line[k]).normalized()
+			out.append({"a": _wsec_line[k] + dir * (u - _wsec_cum[k]), "b": _wsec_line[k] + dir * (v - _wsec_cum[k]),
+				"frac": float(d[i]), "section": i})
+	return out
+
+
+## Where a section is, in plain words ("the north side").
+func wall_section_name(i: int) -> String:
+	var p: Vector2 = wall_section_point(i)[0]
+	var v := p - AreaBuilder._v2(_wall_cfg().get("center", [0, 0]))
+	var names := ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
+	return "the %s side" % names[posmod(roundi(atan2(v.y, v.x) / (PI / 4.0)), 8)]
+
+
+func _wood_per_section() -> float:
+	return 3.0 + float(maxi(1, building_level("palisade")))
+
+
+## Wood needed to mend section i completely.
+func wall_section_wood(i: int) -> int:
+	return maxi(0, ceili(wall_section_frac(i) * _wood_per_section() - 0.01))
+
+
+static func _wall_vis(f: float) -> int:
+	if f < 0.02:
+		return 0
+	if f < 0.4:
+		return 1
+	if f < 0.75:
+		return 2
+	if f < 1.0:
+		return 3
+	return 4
+
+
+## Damage per section in a few steps: the world rebuilds the wall when it changes.
+func wall_visual_key() -> String:
+	var parts := PackedStringArray()
+	for f in _wdmg():
+		parts.append(str(_wall_vis(float(f))))
+	return "".join(parts)
+
+
+## Which sections are broken through: the paths are rebaked when it changes.
+func wall_breach_key() -> String:
+	var parts := PackedStringArray()
+	if max_wall_hp() > 0.0:
+		for i in wall_section_count():
+			if wall_section_broken(i):
+				parts.append(str(i))
+	return ",".join(parts)
+
+
+func _wall_changed(big: bool) -> void:
+	wall_changed.emit()
+	if big:
+		buildings_changed.emit()
+	mark_dirty()
+
+
+## Damage one section. Only a horde stronger than the defenses can break a
+## section through (can_breach); otherwise it stops short.
+func damage_wall_section(i: int, amount: float, can_breach := false) -> void:
+	if max_wall_hp() <= 0.0 or i < 0 or i >= wall_section_count() or amount <= 0.0:
+		return
+	var d := _wdmg()
+	var was := float(d[i])
+	var cap := 1.0 if can_breach else maxf(was, 0.9)
+	d[i] = clampf(was + amount, 0.0, cap)
+	var now := float(d[i])
+	if now <= was:
+		return
+	if now >= 1.0:
+		notify.emit("The dead broke through the wall on %s!" % wall_section_name(i), "danger")
+		Narrator.say("They broke through the wall!")
 		Net.broadcast_event("breach", {})
-	elif wall_hp < was and not flags.get("wall_repair_hint", false):
+	elif not flags.get("wall_repair_hint", false):
 		# the first time the wall takes damage, say how to fix it
 		flags["wall_repair_hint"] = true
-		notify.emit("The wall is damaged. Fix it with wood: walk up to the wall, or use the planning table.", "build")
-	buildings_changed.emit()
+		notify.emit("The wall is damaged on %s. Walk up to the damaged part and repair it with wood." % wall_section_name(i), "build")
+	_wall_changed(_wall_vis(was) != _wall_vis(now))
+
+
+## Older callers: wear the wall by this many hit points, spread over a few
+## random sections. Never breaks it through.
+func damage_walls(amount: float) -> void:
+	var m := max_wall_hp()
+	var n := wall_section_count()
+	if m <= 0.0 or n == 0 or amount <= 0.0:
+		return
+	var left := amount / m * n
+	var order: Array = range(n)
+	order.shuffle()
+	for i in order:
+		if left <= 0.001:
+			break
+		var add := minf(left, 0.6)
+		damage_wall_section(i, add, false)
+		left -= add
+
+
+## Mend section i with wood: first what the player carried (the caller has
+## already taken `carried` out of their backpack), then wood from the stash.
+## Returns the wood used.
+func repair_wall_section(i: int, carried := 0) -> int:
+	var need := wall_section_wood(i)
+	if need <= 0:
+		if carried > 0:
+			add_to_stash("wood", carried)
+		return 0
+	if carried > need:
+		add_to_stash("wood", carried - need)
+		carried = need
+	var from_stash: int = remove_from_stash("wood", need - carried) if need > carried else 0
+	var used := carried + from_stash
+	if used <= 0:
+		notify.emit("No wood. Carry wood in your backpack or keep some in the stash to repair the wall.", "warn")
+		return 0
+	var d := _wdmg()
+	d[i] = 0.0 if used >= need else maxf(0.0, float(d[i]) - used / _wood_per_section())
+	var src := "from your backpack" if from_stash == 0 else ("from the stash" if carried == 0 else "from your backpack and the stash")
+	if float(d[i]) <= 0.0:
+		notify.emit("Wall repaired (%d wood %s)." % [used, src], "build")
+	else:
+		notify.emit("Wall partly repaired (%d wood %s). Bring more wood to finish." % [used, src], "build")
+	_wall_changed(true)
+	return used
+
+
+## Older callers: mend every damaged section from the stash.
+func repair_walls() -> bool:
+	var did := false
+	for i in wall_section_count():
+		if wall_section_wood(i) > 0 and stash_count("wood") > 0:
+			did = repair_wall_section(i, 0) > 0 or did
+	return did
+
+
+## For the planning table: when the next horde comes.
+func horde_status_text() -> String:
+	var n := days_until_raid()
+	if n == 0:
+		return "Tonight! " + raid_reason()
+	if n == 1:
+		return "Tomorrow night. " + raid_reason()
+	return "In %d days. The homestead is safe until then." % n
+
+
+## For the planning table: which parts of the wall are damaged, in plain words.
+func wall_damage_text() -> String:
+	if building_level("palisade") <= 0:
+		return "The wall isn't built yet."
+	var by_name := {}
+	var order: Array = []
+	for i in wall_damaged_sections():
+		var nm := wall_section_name(i)
+		if not by_name.has(nm):
+			by_name[nm] = [0.0, 0]
+			order.append(nm)
+		by_name[nm][0] = maxf(float(by_name[nm][0]), wall_section_frac(i))
+		by_name[nm][1] = int(by_name[nm][1]) + wall_section_wood(i)
+	if order.is_empty():
+		return "The wall is whole."
+	var parts := PackedStringArray()
+	for nm in order:
+		var f: float = by_name[nm][0]
+		var how := "broken through" if f >= 1.0 else ("badly damaged" if f >= 0.5 else "damaged")
+		parts.append("%s: %s, %d wood" % [str(nm), how, int(by_name[nm][1])])
+	return "Damaged wall on " + "; ".join(parts) + "."
+
+
+## The gate opens and shuts by itself (shut at night); a player can override
+## it by hand until the next dusk or dawn.
+func set_gate(open: bool) -> void:
+	flags["gate_manual"] = 1 if open else 0
 	mark_dirty()
 
 
@@ -554,6 +941,8 @@ func take_from_stash(survivor_id: String, item: String, count: int) -> void:
 			pack[item] = int(pack.get(item, 0)) + left
 	else:
 		pack[item] = int(pack.get(item, 0)) + got
+		if def.has("capacity"):
+			equip_best_backpack(survivor_id)
 	roster_changed.emit()
 	mark_dirty()
 	Net.send_survivor_to_owner(survivor_id)
@@ -635,6 +1024,8 @@ func give_item(sid: String, item: String, count := 1) -> void:
 	else:
 		var pack: Dictionary = r["pack"]
 		pack[item] = int(pack.get(item, 0)) + count
+		if Content.item(item).has("capacity"):
+			equip_best_backpack(sid)   # a roomier backpack goes straight on
 	roster_changed.emit()
 	mark_dirty()
 	if Net.is_host():
@@ -718,32 +1109,117 @@ func set_survivor_weapon(sid: String, wid: String) -> void:
 	mark_dirty()
 
 
-func craft(recipe: String) -> void:
-	# Workshop crafting: data could be moved to JSON later (see ROADMAP).
-	var recipes := {
-		"pistol_ammo": {"needs": {"scrap": 2, "parts": 1}, "gives": 8, "tier": 1},
-		"shells": {"needs": {"scrap": 2, "parts": 1}, "gives": 4, "tier": 1},
-		"bolts": {"needs": {"wood": 1, "scrap": 1}, "gives": 6, "tier": 1},
-		"bandage": {"needs": {"cloth": 2}, "gives": 2, "tier": 0},
-		"rifle_ammo": {"needs": {"scrap": 3, "parts": 2}, "gives": 5, "tier": 2},
-	}
-	var r: Dictionary = recipes.get(recipe, {})
-	if r.is_empty() or bonus("craft_tier") < float(r["tier"]):
+## Workshop crafting. sid: who is at the bench; a backpack they make that
+## beats the one they wear goes straight onto their back (else to the stash).
+func craft(recipe: String, sid := "") -> void:
+	var r: Array = []
+	for x in recipes():
+		if x[0] == recipe:
+			r = x
+			break
+	if r.is_empty() or bonus("craft_tier") < float(r[3]):
 		notify.emit("The workshop can't make that yet.", "warn")
 		return
-	if not can_afford(r["needs"]):
+	var needs: Dictionary = r[1]
+	if not can_afford(needs):
 		notify.emit("Not enough materials.", "warn")
 		return
-	for it in r["needs"].keys():
-		remove_from_stash(it, int(r["needs"][it]))
-	add_to_stash(recipe, int(r["gives"]))
-	notify.emit("Crafted %d x %s" % [r["gives"], Content.item_name(recipe)], "build")
+	for it in needs.keys():
+		remove_from_stash(it, int(needs[it]))
+	var gives := int(r[2])
+	var cap := float(Content.item(recipe).get("capacity", 0))
+	if cap > 0.0 and roster.has(sid) and cap > backpack_capacity(sid):
+		var pack: Dictionary = roster[sid]["pack"]
+		pack[recipe] = int(pack.get(recipe, 0)) + 1
+		equip_best_backpack(sid)
+		if gives > 1:
+			add_to_stash(recipe, gives - 1)
+		var who: String = str(Content.get_entry("survivors", sid).get("name", sid)).split(" ")[0]
+		notify.emit("Crafted a %s. %s is wearing it and can carry %s now." % [Content.item_name(recipe), who,
+			weight_text(carry_capacity(sid))], "build")
+		Net.send_survivor_to_owner(sid)
+		mark_dirty()
+		return
+	add_to_stash(recipe, gives)
+	notify.emit("Crafted %d x %s" % [gives, Content.item_name(recipe)], "build")
 
 
+## [item, needs, gives, workshop tier] for everything the workshop makes: the
+## basics below, then every item in items.json with a "recipe"
+## ({"needs": {...}, "gives": n, "tier": n}).
 func recipes() -> Array:
-	return [["bandage", {"cloth": 2}, 2, 0], ["pistol_ammo", {"scrap": 2, "parts": 1}, 8, 1],
+	var out: Array = [["bandage", {"cloth": 2}, 2, 0], ["pistol_ammo", {"scrap": 2, "parts": 1}, 8, 1],
 		["shells", {"scrap": 2, "parts": 1}, 4, 1], ["bolts", {"wood": 1, "scrap": 1}, 6, 1],
 		["rifle_ammo", {"scrap": 3, "parts": 2}, 5, 2]]
+	for d in Content.list("items"):
+		var rc: Dictionary = d.get("recipe", {})
+		if not rc.is_empty():
+			out.append([str(d["id"]), rc.get("needs", {}), int(rc.get("gives", 1)), int(rc.get("tier", 0))])
+	return out
+
+
+# =================================================================== backpacks
+
+## The backpack a survivor wears ("" for just the old bag they started with).
+func backpack_of(sid: String) -> String:
+	var b := str(roster.get(sid, {}).get("backpack", ""))
+	return b if b != "" and Content.item(b).has("capacity") else ""
+
+
+## How much a survivor can carry (kg): their own strength and knack for
+## packing, plus the backpack they wear.
+func carry_capacity(sid: String) -> float:
+	var skill := float(Content.get_entry("survivors", sid).get("skills", {}).get("scavenging", 2))
+	return 22.0 + 3.0 * skill + backpack_capacity(sid)
+
+
+## A weight in the player's units, e.g. "75 lb".
+static func weight_text(kg: float) -> String:
+	return "%d kg" % int(round(kg)) if UIKit.metric() else "%d lb" % int(round(kg * 2.20462))
+
+
+## Extra carry weight (kg) the survivor's backpack gives.
+func backpack_capacity(sid: String) -> float:
+	var b := backpack_of(sid)
+	return float(Content.item(b).get("capacity", 0)) if b != "" else 0.0
+
+
+## Put on the roomiest backpack the survivor has in their pack, if it beats
+## the one they wear. True if they changed packs.
+func equip_best_backpack(sid: String) -> bool:
+	var r: Dictionary = roster.get(sid, {})
+	if r.is_empty():
+		return false
+	var pack: Dictionary = r.get("pack", {})
+	var best := ""
+	var best_cap := backpack_capacity(sid)
+	for it in pack.keys():
+		var c := float(Content.item(it).get("capacity", 0))
+		if int(pack[it]) > 0 and c > best_cap:
+			best = it
+			best_cap = c
+	return best != "" and wear_backpack(sid, best)
+
+
+## Wear this backpack from the survivor's pack; the one they wore goes into
+## their pack in its place.
+func wear_backpack(sid: String, item: String) -> bool:
+	var r: Dictionary = roster.get(sid, {})
+	if r.is_empty() or not Content.item(item).has("capacity"):
+		return false
+	var pack: Dictionary = r.get("pack", {})
+	if int(pack.get(item, 0)) <= 0:
+		return false
+	pack[item] = int(pack[item]) - 1
+	if int(pack[item]) <= 0:
+		pack.erase(item)
+	var old := backpack_of(sid)
+	if old != "":
+		pack[old] = int(pack.get(old, 0)) + 1
+	r["backpack"] = item
+	roster_changed.emit()
+	mark_dirty()
+	return true
 
 
 # =================================================================== roster
@@ -815,16 +1291,24 @@ func rescue_survivor(sid: String, area_id: String) -> void:
 	if roster.has(sid):
 		return
 	_add_survivor(sid)
-	roster[sid]["job"] = "idle"
+	# a rescued survivor sticks with you for the rest of the run if there's
+	# room in the party; if not, they make their own way home
+	var joins := followers_for(1).size() < MAX_EXPEDITION and area_id != "homestead"
+	roster[sid]["job"] = "expedition" if joins else "idle"
 	area_state(area_id)["rescued"].append(sid)
 	var name: String = Content.get_entry("survivors", sid).get("name", sid)
-	if living_survivors().size() > beds():
-		notify.emit("%s joins the homestead, but there are not enough beds. Morale will suffer." % name, "warn")
-		Narrator.say_tpl("%s joins the homestead.", name, "survivors")
-		Narrator.say("There aren't enough beds. Morale will suffer.")
+	Narrator.say_tpl("%s joins the homestead.", name, "survivors")
+	if joins:
+		notify.emit("%s joins your party and follows you." % name, "rescue")
 	else:
-		notify.emit("%s joins the homestead." % name, "rescue")
-		Narrator.say_tpl("%s joins the homestead.", name, "survivors")
+		notify.emit("Your party is full (%d with you). %s heads home to the homestead." % [MAX_EXPEDITION, name], "rescue")
+	if living_survivors().size() > beds():
+		notify.emit("Not enough beds at the homestead. Morale will suffer.", "warn")
+		Narrator.say("There aren't enough beds. Morale will suffer.")
+	var gw: Node = get_tree().get_first_node_in_group("game_world") if is_inside_tree() else null
+	if gw and gw.has_method("on_survivor_rescued"):
+		gw.on_survivor_rescued(sid, joins)
+	roster_changed.emit()
 	event("recruit", {"survivor": sid})
 	mark_dirty()
 
@@ -936,10 +1420,21 @@ func run_daily_tick(raid_resolved := false, defenders_present := 0) -> Dictionar
 		home.append(id)
 	var people := home.size()
 
-	# --- night raid outcome (if nobody fought it in person)
-	if not raid_resolved:
-		var r := resolve_raid_offscreen(defenders_present)
-		lines.append_array(r)
+	# --- the night: quiet, unless it was an announced horde night
+	if next_raid_day() <= day - 1:
+		if not raid_resolved:
+			lines.append_array(resolve_raid_offscreen(defenders_present))
+		flags["raids_done"] = int(flags.get("raids_done", 0)) + 1
+		_schedule_next_raid()
+	elif building_level("palisade") > 0:
+		lines.append("A quiet night. The wall kept the dead away.")
+	else:
+		lines.append("A quiet night. No dead came near the farm.")
+	var horde_in := next_raid_day() - day
+	if horde_in == 0:
+		lines.append("A horde is coming tonight! %s Repair the wall and post guards." % raid_reason())
+	elif horde_in == 1:
+		lines.append("Scouts saw a horde gathering. It will reach us tomorrow night. %s" % raid_reason())
 	var wall_warn := wall_warning_text()
 	if wall_warn != "":
 		lines.append(wall_warn)
@@ -1149,10 +1644,18 @@ func _consume_category(cat: String, n: int) -> int:
 	return got
 
 
-# Early-game grace: raids start as a few stragglers and reach full strength
-# only after RAID_GRACE_NIGHTS nights, so a player who explores first isn't
-# overrun on night one.
-const RAID_GRACE_NIGHTS := 3
+# =================================================================== hordes
+# The homestead is a safe place: on an ordinary night the dead stay away.
+# Hordes are rare events, announced the morning before and the morning of,
+# with a reason. Only a horde stronger than the defenses can break the wall.
+
+const FIRST_RAID_DAY := 5
+const RAID_REASONS := [
+	"Gunfire in Wrenfield stirred up a big horde, and it's drifting our way.",
+	"The smoke from our chimney drew a horde out of the woods.",
+	"A herd of the dead is coming down the valley road.",
+	"A horde is following the river south, and we're in its path.",
+	"Something drove the dead out of the hills. They're heading for the farm."]
 
 
 ## The night we are in (or just came out of): evening of day N and the
@@ -1161,14 +1664,48 @@ func raid_night() -> int:
 	return day if hour() >= 12.0 else maxi(1, day - 1)
 
 
-## 0.25 on night 1, 0.5 on night 2, 0.75 on night 3, full strength after.
+## The day whose night brings the next horde.
+func next_raid_day() -> int:
+	if not flags.has("next_raid_day"):
+		flags["next_raid_day"] = maxi(FIRST_RAID_DAY, day + 3)   # older saves: a few days' warning
+	return int(flags["next_raid_day"])
+
+
+## The night the clock is in or heading into: from dawn on day N to the next dawn.
+func _horde_night() -> int:
+	return day if hour() >= float(season().get("dawn", 6)) else day - 1
+
+
+## Is tonight (or the night we're in) a horde night?
+func raid_tonight() -> bool:
+	return _horde_night() == next_raid_day()
+
+
+## 0 = tonight, 1 = tomorrow night...
+func days_until_raid() -> int:
+	return maxi(0, next_raid_day() - _horde_night())
+
+
+func raid_reason() -> String:
+	return str(flags.get("raid_reason", RAID_REASONS[1]))
+
+
+func _schedule_next_raid() -> void:
+	var gap := randi_range(3, 5) if season().get("id", "") == "winter" else randi_range(4, 6)
+	flags["next_raid_day"] = day + gap
+	flags["raid_reason"] = RAID_REASONS.pick_random()
+
+
+## The first horde is half strength, the second three quarters, then full.
 func raid_grace_mult() -> float:
-	return clampf(float(raid_night()) / float(RAID_GRACE_NIGHTS + 1), 0.25, 1.0)
+	return clampf(0.5 + 0.25 * float(flags.get("raids_done", 0)), 0.5, 1.0)
 
 
-## Nights left before raids reach full strength (0 once they have).
-func raid_grace_nights_left() -> int:
-	return maxi(0, RAID_GRACE_NIGHTS + 1 - raid_night())
+## How hard tonight's horde presses compared with the defenses (above 1: it can
+## break the wall through).
+func raid_pressure() -> float:
+	var defense := defense_rating() + makeshift_barricade_defense()
+	return clampf(raid_threat() * 3.0 / maxf(1.0, defense), 0.2, 2.5)
 
 
 ## With no wall up, the survivors drag carts, furniture and fence posts across
@@ -1184,14 +1721,14 @@ func wall_warning_text() -> String:
 	if building_level("palisade") > 0:
 		return ""
 	var b: Dictionary = buildings.get("palisade", {})
+	var left := days_until_raid()
 	if int(b.get("target", 0)) > 0:
-		return "The wall is still going up. The survivors are holding the gaps with makeshift barricades."
-	var left := raid_grace_nights_left()
-	if left > 1:
-		return "No wall yet! The dead grow bolder each night: build the wall at the homestead. Full-strength raids in %d nights." % left
+		return "The wall is still going up." if left > 1 else "The wall is still going up, and a horde is coming soon. Hurry the builders."
+	if left == 0:
+		return "No wall yet, and a horde is coming tonight! Build the wall at the homestead now."
 	if left == 1:
-		return "No wall yet! After tonight the raids come at full strength. Build the wall at the homestead now."
-	return "No wall! Only makeshift barricades stand between the dead and the farmhouse. Build the wall."
+		return "No wall yet, and a horde is coming tomorrow night! Build the wall at the homestead."
+	return "No wall yet. The farm is quiet for now, but build the wall before a horde finds us."
 
 
 func raid_threat() -> float:
@@ -1205,25 +1742,33 @@ func resolve_raid_offscreen(defenders_present := 0) -> Array:
 	var barricade := makeshift_barricade_defense()
 	var defense := defense_rating() + defenders_present * 10.0 + barricade
 	var outcome := defense - threat * randf_range(0.7, 1.2)
-	if raid_night() <= 1:
-		# the first night only brings stragglers: never a loss
-		outcome = maxf(outcome, 0.0)
 	if barricade > 0.0:
 		lines.append("With no standing wall, the survivors barricaded the farmhouse with whatever they could find.")
+	var n := wall_section_count()
+	var i0 := randi() % maxi(1, n)
 	if outcome >= 0:
-		lines.append("The night raid broke against our defenses (threat %d vs defense %d)." % [int(threat), int(defense)])
-		if max_wall_hp() > 0:
-			damage_walls(threat * 2.0)
+		lines.append("The horde came, and the raid broke against our defenses (threat %d vs defense %d)." % [int(threat), int(defense)])
+		if max_wall_hp() > 0 and n > 0:
+			# a well-kept wall holds: scuffed in a couple of places, never broken
+			for k in 2:
+				damage_wall_section((i0 + k) % n, randf_range(0.1, 0.3), false)
 	else:
 		var dmg := -outcome
-		damage_walls(dmg * 12.0)
+		var broke := false
+		if max_wall_hp() > 0 and n > 0:
+			for k in 2 + int(dmg > 8.0):
+				var i := (i0 + k) % n
+				damage_wall_section(i, 0.3 + dmg * 0.03, dmg > 8.0)
+				broke = wall_section_broken(i) or broke
 		lines.append("The dead pushed hard in the night (threat %d vs defense %d)." % [int(threat), int(defense)])
-		if dmg > 6 or max_wall_hp() <= 0:
+		if broke:
+			lines.append("They broke through the wall. Repair it before the next horde.")
+		if (dmg > 6 and broke) or max_wall_hp() <= 0:
 			var stolen := int(dmg)
 			for it in ["canned_beans", "fresh_produce", "firewood", "bottled_water"]:
 				stolen -= remove_from_stash(it, mini(stolen, 3))
 			lines.append("Stores were trampled and spoiled.")
-		if dmg > 12:
+		if dmg > 12 and (broke or max_wall_hp() <= 0):
 			var victims := living_survivors().filter(func(id): return survivor_controlled_by(id) == 0)
 			if not victims.is_empty():
 				var v: String = victims.pick_random()
@@ -1288,6 +1833,8 @@ func objective_done(q: Dictionary, i: int, progress: Array) -> bool:
 func event(kind: String, data: Dictionary) -> void:
 	if not Net.is_host():
 		return
+	if kind == "build":
+		_check_unlocks()
 	for id in quests.keys():
 		if quests[id]["state"] != "active":
 			continue
@@ -1382,6 +1929,7 @@ func _try_complete(id: String) -> void:
 		victory.emit()
 		Net.broadcast_event("victory", {})
 	quest_updated.emit(id, q.get("title", id))
+	_check_unlocks()
 
 
 func register_kill(enemy_id: String) -> void:
@@ -1404,7 +1952,7 @@ func req(method: String, args: Array = []) -> void:
 func to_dict() -> Dictionary:
 	return {"version": SAVE_VERSION, "day": day, "minute": minute, "weather": weather, "stash": stash, "fresh": fresh,
 		"buildings": buildings, "roster": roster, "quests": quests, "areas": areas, "flags": flags, "stats": stats,
-		"wall_hp": wall_hp, "current_area": current_area, "players": _players_to_json()}
+		"wall_hp": wall_hp, "wall_dmg": _wdmg().duplicate(), "current_area": current_area, "players": _players_to_json()}
 
 
 func _players_to_json() -> Dictionary:
@@ -1470,8 +2018,15 @@ func from_dict(d: Dictionary, as_client := false) -> void:
 		if buildings.has("palisade") and int(buildings["palisade"]["level"]) == 0 and int(buildings["palisade"]["target"]) == 0:
 			stash["wood"] = maxi(int(stash.get("wood", 0)), 30)
 			stash["cloth"] = maxi(int(stash.get("cloth", 0)), 5)
+	if not as_client:
+		_check_unlocks(true)
 	stats = d.get("stats", stats)
-	wall_hp = float(d.get("wall_hp", 0))
+	if d.get("wall_dmg") is Array:
+		wall_dmg = (d["wall_dmg"] as Array).map(func(f): return clampf(float(f), 0.0, 1.0))
+		_wdmg()
+	else:
+		# older saves kept one total: spread the damage over a few sections
+		wall_hp = float(d.get("wall_hp", max_wall_hp()))
 	current_area = str(d.get("current_area", "homestead"))
 	var p: Dictionary = d.get("players", {})
 	if not as_client:

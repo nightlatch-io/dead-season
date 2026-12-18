@@ -33,6 +33,7 @@ func _ready() -> void:
 	build()
 	_built = true
 	UIKit.focus_first(body)
+	UIKit.trap_focus(self)
 	_ensure_focus.call_deferred()
 
 

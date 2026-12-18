@@ -383,7 +383,15 @@
      ],
      "rot": 40,
      "model": "vehicle_truck"
-    }
+    },
+    {"type": "decor", "scene": "res://assets/models/ph/barrel_03/barrel_03.gltf", "pos": [-17.5, -4.8], "rot": 20},
+    {"type": "decor", "scene": "res://assets/models/ph/wooden_crate_02/wooden_crate_02.gltf", "pos": [-14.6, -4.6], "rot": -12},
+    {"type": "decor", "scene": "res://assets/models/ph/tree_stump_01/tree_stump_01.gltf", "pos": [-31.5, -28], "rot": 60},
+    {"type": "decor", "scene": "res://assets/models/ph/old_tyre/old_tyre.gltf", "pos": [4.2, 10.2], "rot": 35},
+    {"type": "decor", "scene": "res://assets/models/ph/wooden_bucket_01/wooden_bucket_01.gltf", "pos": [-19.6, -2.0], "rot": 0},
+    {"type": "decor", "scene": "res://assets/models/ph/compost_bags/compost_bags.gltf", "pos": [-20.5, 1.5], "rot": 75},
+    {"type": "decor", "scene": "res://assets/models/ph/metal_jerrycan/metal_jerrycan.gltf", "pos": [-31.5, -3.8], "rot": 140},
+    {"type": "decor", "scene": "res://assets/models/ph/watering_can_metal_01/watering_can_metal_01.gltf", "pos": [-26.4, -4.6], "rot": -40}
    ],
    "scatter": [
     {

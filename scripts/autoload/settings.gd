@@ -9,20 +9,27 @@ signal input_device_changed(is_pad: bool)
 
 const PATH := "user://settings.cfg"
 
+## Balanced is the default: tuned for mid laptop GPUs (RTX 3050-3070 laptop
+## class at 1080p). Each step up adds what costs the most for the least.
 const PRESETS := {
 	"Low": {"render_scale": 0.75, "upscaler": 1, "msaa": 0, "screen_aa": 1, "taa": false, "shadows": 1, "ssao": false,
 		"ssil": false, "ssr": false, "glow": true, "volumetric_fog": false, "sdfgi": false, "painterly": 0,
 		"foliage": 0.4, "lod": 4.0, "particles": 0.5, "dof": false},
+	"Balanced": {"render_scale": 1.0, "upscaler": 0, "msaa": 0, "screen_aa": 1, "taa": false, "shadows": 2, "ssao": true,
+		"ssil": false, "ssr": false, "glow": true, "volumetric_fog": false, "sdfgi": false, "painterly": 0,
+		"foliage": 0.8, "lod": 1.5, "particles": 0.8, "dof": false},
 	"Medium": {"render_scale": 1.0, "upscaler": 0, "msaa": 0, "screen_aa": 1, "taa": false, "shadows": 2, "ssao": true,
-		"ssil": false, "ssr": false, "glow": true, "volumetric_fog": true, "sdfgi": false, "painterly": 1,
-		"foliage": 0.7, "lod": 2.0, "particles": 0.8, "dof": false},
+		"ssil": false, "ssr": false, "glow": true, "volumetric_fog": true, "sdfgi": false, "painterly": 0,
+		"foliage": 1.0, "lod": 1.0, "particles": 1.0, "dof": true},
 	"High": {"render_scale": 1.0, "upscaler": 0, "msaa": 1, "screen_aa": 1, "taa": false, "shadows": 3, "ssao": true,
 		"ssil": true, "ssr": false, "glow": true, "volumetric_fog": true, "sdfgi": false, "painterly": 1,
 		"foliage": 1.0, "lod": 1.0, "particles": 1.0, "dof": true},
 	"Ultra": {"render_scale": 1.0, "upscaler": 0, "msaa": 2, "screen_aa": 2, "taa": true, "shadows": 4, "ssao": true,
-		"ssil": true, "ssr": true, "glow": true, "volumetric_fog": true, "sdfgi": true, "painterly": 2,
+		"ssil": true, "ssr": true, "glow": true, "volumetric_fog": true, "sdfgi": true, "painterly": 1,
 		"foliage": 1.3, "lod": 0.5, "particles": 1.0, "dof": true},
 }
+const DEFAULT_PRESET := "Balanced"
+
 
 var data := {
 	# display
@@ -32,28 +39,29 @@ var data := {
 	"max_fps": 0,
 	"ui_scale": 1.0,
 	# rendering
-	"preset": "High",
+	# (the graphics values below are the Balanced preset)
+	"preset": "Balanced",
 	"render_scale": 1.0,
 	"upscaler": 0,               # 0 bilinear, 1 FSR 1.0, 2 FSR 2.2
-	"msaa": 1,                   # 0 off, 1 2x, 2 4x, 3 8x
+	"msaa": 0,                   # 0 off, 1 2x, 2 4x, 3 8x
 	"screen_aa": 1,              # 0 off, 1 FXAA, 2 SMAA
 	"taa": false,
-	"shadows": 3,                # 0 off .. 4 ultra
+	"shadows": 2,                # 0 off .. 4 ultra
 	"ssao": true,
-	"ssil": true,
+	"ssil": false,
 	"ssr": false,
 	"glow": true,
-	"volumetric_fog": true,
+	"volumetric_fog": false,
 	"sdfgi": false,
-	"painterly": 1,              # 0 off, 1 subtle, 2 strong oil-paint filter
-	"film_grain": 0.35,
+	"painterly": 0,              # 0 off, 1 subtle, 2 strong oil-paint filter
+	"film_grain": 0.0,           # off: animated noise reads as a crawling pattern on laptop panels
 	"ink": 0.4,
 	"post_saturation": 1.0,
 	"vignette": 0.45,
-	"dof": true,
-	"foliage": 1.0,              # scatter/grass density multiplier
-	"lod": 1.0,                  # mesh LOD threshold (pixels); lower is more detailed
-	"particles": 1.0,
+	"dof": false,
+	"foliage": 0.8,              # scatter/grass density multiplier
+	"lod": 1.5,                  # mesh LOD threshold (pixels); lower is more detailed
+	"particles": 0.8,
 	"brightness": 1.0,
 	"contrast": 1.05,
 	"saturation": 0.95,
@@ -84,7 +92,7 @@ var data := {
 	"photo_textures": true,
 	"subtitles": true,
 	"player_name": "",
-	"settings_version": 4,
+	"settings_version": 5,
 }
 
 var using_pad := false
@@ -126,6 +134,19 @@ func apply_preset(name: String) -> void:
 	changed.emit()
 
 
+## True when every value of the preset is what the player has now.
+func _matches_preset(name: String) -> bool:
+	for k in PRESETS[name]:
+		var a: Variant = data.get(k)
+		var b: Variant = PRESETS[name][k]
+		if typeof(a) in [TYPE_FLOAT, TYPE_INT] and typeof(b) in [TYPE_FLOAT, TYPE_INT]:
+			if not is_equal_approx(float(a), float(b)):
+				return false
+		elif a != b:
+			return false
+	return true
+
+
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	for k in data.keys():
@@ -133,9 +154,9 @@ func save_settings() -> void:
 	cfg.save(PATH)
 
 
-func load_settings() -> void:
+func load_settings(path := PATH) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) == OK:
+	if cfg.load(path) == OK:
 		var old_version := int(cfg.get_value("settings", "settings_version", 1))
 		for k in cfg.get_section_keys("settings"):
 			if data.has(k):
@@ -154,7 +175,15 @@ func load_settings() -> void:
 		if old_version < 4:
 			# v4: far less talking; menus are not read out unless asked for
 			data["narrate_menus"] = false
-		data["settings_version"] = 4
+		if old_version < 5:
+			# v5 (graphics pass): film grain caused a crawling diagonal pattern;
+			# the old default (untouched High) moves to the lighter Balanced preset
+			data["film_grain"] = 0.0
+			if str(data.get("preset", "")) == "High" and _matches_preset("High"):
+				for k in PRESETS[DEFAULT_PRESET]:
+					data[k] = PRESETS[DEFAULT_PRESET][k]
+				data["preset"] = DEFAULT_PRESET
+		data["settings_version"] = 5
 	_apply_audio()
 
 

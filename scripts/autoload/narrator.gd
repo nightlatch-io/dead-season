@@ -137,7 +137,7 @@ func _process(delta: float) -> void:
 		if _tts_t <= 0.0 and not DisplayServer.tts_is_speaking():
 			_tts_active = false
 			_on_done()
-	if _box and _box.visible and get_tree().paused != _in_menu:
+	if _box and _box.visible and _menu_up() != _in_menu:
 		_place()
 	if current == "" and _hold_t > 0.0:
 		_hold_t -= delta
@@ -282,8 +282,17 @@ var _in_menu := false
 
 ## Menus fill the middle and bottom of the screen: subtitles move to a single
 ## wide line at the very top while the game is paused behind a menu.
+func _menu_up() -> bool:
+	if get_tree() == null:
+		return false
+	if get_tree().paused:
+		return true
+	var g := get_tree().get_first_node_in_group("game_world")
+	return g != null and g.has_method("ui_blocking") and g.ui_blocking()
+
+
 func _place() -> void:
-	var in_menu := get_tree() != null and get_tree().paused
+	var in_menu := _menu_up()
 	_in_menu = in_menu
 	if in_menu:
 		_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
